@@ -23,6 +23,7 @@ Product spec: [Dating CRM Spec.md](Dating%20CRM%20Spec.md). Agent docs: `CLAUDE.
 | `app/drafts.py` | Copilot drafts for a card and the user's edits: `POST /cards/{id}/drafts`, `PATCH /drafts/{id}` |
 | `app/screenshots.py` | Screenshot copilot: `POST /screenshots` reads a shared screenshot into a card and a draft |
 | `app/match_style.py` | Match style: `measure()` how a match texts from their own messages, `misses()` where a draft falls outside it |
+| `app/personas.py` | Personas: the approach a match's drafts take, `GET` and `PUT /cards/{id}/persona`, `record_pick()` |
 | `app/reads.py` | The match read: inferences about a match, the user's corrections, card photos and the protected-trait opt-in |
 | `app/send.py` | Sending a draft: `POST /drafts/{id}/send`, `/undo-send`, `/send-now` and `/hold`, `queue_send()`, `cancel_send()`, `drop_planned_sends()` and the `send_draft` job |
 | `app/timing.py` | Send timing: `formula()`, `send_time()` (the hard bounds), `night_rule()` (the night window, at planning and at send time), `opener_time()` and `outside_night()` |
@@ -77,6 +78,7 @@ Read the doc for a module before you change it or call it. Review rules live in 
 - [Review queue](docs/modules/review-queue.md)
 - [Match read](docs/modules/match-read.md)
 - [Match style](docs/modules/match-style.md)
+- [Personas](docs/modules/personas.md)
 - [Screenshot import](docs/modules/screenshot-import.md)
 - [Handover](docs/modules/handover.md)
 - [Chat autopilot](docs/modules/chat-autopilot.md)

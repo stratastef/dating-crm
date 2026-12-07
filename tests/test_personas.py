@@ -1,0 +1,99 @@
+from tests.test_drafts import drafted, write_profile
+
+
+def card(client) -> int:
+    return client.post("/cards", json={"app": "tinder", "name": "Sam"}).json()["id"]
+
+
+def test_a_new_card_has_no_persona_and_lists_the_options(client):
+    persona = client.get(f"/cards/{card(client)}/persona").json()
+
+    assert persona["persona"] is None
+    assert persona["chosen_by"] == "engine"
+    assert {"playful", "sincere", "direct"} <= {option["name"] for option in persona["options"]}
+
+
+def test_claude_picks_the_persona_with_the_first_draft(app, client, llm):
+    write_profile(app, client, llm, "Short, lowercase.")
+    card_id = card(client)
+
+    llm.reply = drafted("is biscuit accepting visitors", persona="Playful", persona_reason="dog joke in bio")
+    client.post(f"/cards/{card_id}/drafts")
+
+    assert "automatic, none yet" in llm.prompts[-1]
+    persona = client.get(f"/cards/{card_id}/persona").json()
+    assert persona["persona"] == "playful" and persona["chosen_by"] == "engine"
+    assert persona["reason"] == "dog joke in bio"
+
+
+def test_while_automatic_claude_switches_the_persona(app, client, llm):
+    write_profile(app, client, llm, "Short, lowercase.")
+    card_id = card(client)
+    llm.reply = drafted("hi", persona="playful", persona_reason="fresh match")
+    client.post(f"/cards/{card_id}/drafts")
+
+    llm.reply = drafted("that sounds hard, how are you doing", persona="sincere", persona_reason="she opened up")
+    client.post(f"/cards/{card_id}/drafts")
+
+    assert "automatic, current: playful (fresh match)" in llm.prompts[-1]
+    assert client.get(f"/cards/{card_id}/persona").json()["persona"] == "sincere"
+
+
+def test_the_users_choice_holds_and_claude_only_suggests(app, client, llm):
+    write_profile(app, client, llm, "Short, lowercase.")
+    card_id = card(client)
+    chosen = client.put(f"/cards/{card_id}/persona", json={"persona": "witty"}).json()
+    assert chosen["persona"] == "witty" and chosen["chosen_by"] == "user"
+
+    llm.reply = drafted("bold of you", persona="direct", persona_reason="she asked about plans")
+    client.post(f"/cards/{card_id}/drafts")
+
+    assert "chosen by the person: witty. Write in it." in llm.prompts[-1]
+    persona = client.get(f"/cards/{card_id}/persona").json()
+    assert persona["persona"] == "witty" and persona["chosen_by"] == "user"
+    assert persona["suggested"] == "direct" and persona["suggested_reason"] == "she asked about plans"
+
+    # The next draft agrees with the user's choice: the suggestion goes.
+    llm.reply = drafted("touché", persona="witty")
+    client.post(f"/cards/{card_id}/drafts")
+    assert client.get(f"/cards/{card_id}/persona").json()["suggested"] is None
+
+
+def test_accepting_a_suggestion_is_choosing_it(client):
+    card_id = card(client)
+    client.put(f"/cards/{card_id}/persona", json={"persona": "witty"})
+
+    persona = client.put(f"/cards/{card_id}/persona", json={"persona": "direct"}).json()
+
+    assert persona["persona"] == "direct" and persona["chosen_by"] == "user" and persona["suggested"] is None
+
+
+def test_handing_the_choice_back_lets_claude_switch_again(app, client, llm):
+    write_profile(app, client, llm, "Short, lowercase.")
+    card_id = card(client)
+    client.put(f"/cards/{card_id}/persona", json={"persona": "witty"})
+
+    back = client.put(f"/cards/{card_id}/persona", json={"persona": None}).json()
+    assert back["persona"] == "witty" and back["chosen_by"] == "engine"
+
+    llm.reply = drafted("so when are we doing this", persona="direct", persona_reason="ready to meet")
+    client.post(f"/cards/{card_id}/drafts")
+    assert client.get(f"/cards/{card_id}/persona").json()["persona"] == "direct"
+
+
+def test_an_unknown_persona_is_refused_or_ignored(app, client, llm):
+    write_profile(app, client, llm, "Short, lowercase.")
+    card_id = card(client)
+
+    assert client.put(f"/cards/{card_id}/persona", json={"persona": "pirate"}).status_code == 422
+    llm.reply = drafted("ahoy", persona="pirate")
+    assert client.post(f"/cards/{card_id}/drafts").status_code == 201
+    assert client.get(f"/cards/{card_id}/persona").json()["persona"] is None
+
+
+def test_another_users_card_has_no_persona_to_read_or_set(client, client_for):
+    card_id = card(client)
+    other = client_for("other@example.com")
+
+    assert other.get(f"/cards/{card_id}/persona").status_code == 404
+    assert other.put(f"/cards/{card_id}/persona", json={"persona": "witty"}).status_code == 404

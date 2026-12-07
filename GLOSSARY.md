@@ -87,11 +87,15 @@ _Avoid_: Urgent, priority
 
 **Style profile**:
 How the user writes, learned from their past chats, their edits to drafts and the voice questionnaire. Every draft is written from it.
-_Avoid_: Voice, persona
+_Avoid_: Voice
 
 **Match style**:
 How one match texts (length, emoji, questions, capitals, energy), measured from their own messages. Every draft for them keeps the user's style profile and meets the match style; a draft outside it is rewritten once.
-_Avoid_: Persona, their voice
+_Avoid_: Their voice
+
+**Persona**:
+The approach a match's drafts take, such as playful, sincere or direct. Claude picks it and may switch it at each draft until the user chooses one; then it holds, and Claude only suggests another. It sits on top of the style profile, which stays the user's voice.
+_Avoid_: Mode, tone (the match read's `tone` is Claude's guess, not the persona)
 
 **Voice questionnaire**:
 The setup questions about how the user texts. The style profile needs it before the first draft.
