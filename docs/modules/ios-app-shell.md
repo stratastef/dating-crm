@@ -57,7 +57,7 @@ Type: SF Pro text styles. New York (`.fontDesign(.serif)`) only for explanations
 
 Both follow `docs/brand/motion-and-haptics.md`.
 
-- **Splash.** `DatingCRMApp` lays `Splash` over the app on a cold launch: its state lives as long as the process, so a resume never shows it. The generated launch screen stays blank. The ring draws, the dot lands, the wordmark rises (New York stands in for Newsreader, which the app does not bundle). It fades out once the dot has landed (920 ms) and Today's first load is over (`\.todayLoaded`), at 1.2 s at the latest, at once when there is no Today to wait for (sign-in, setup). With motion reduced: the finished mark and one 300 ms fade. No haptic.
+- **Splash.** `DatingCRMApp` lays `Splash` over the app on a cold launch: its state lives as long as the process, so a resume never shows it. The generated launch screen stays blank. The ring draws, the dot lands, the wordmark rises (New York stands in for Newsreader, which the app does not bundle). It fades out once the whole animation has played, wordmark included (1080 ms), and Today's first load is over (`\.todayLoaded`), at 1.2 s at the latest, at once when there is no Today to wait for (sign-in, setup). With motion reduced: the finished mark and one 300 ms fade. No haptic.
 - **Haptics.** `.sensoryFeedback` on the view that changes, played on the tap, not on the server's answer. Sign-in's done and fail follow the server. Done plays at the app root: sign-in is gone by then.
 
 | Moment | Haptic | Where |

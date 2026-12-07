@@ -1,14 +1,19 @@
 import Testing
 @testable import DatingCRM
 
-// The splash hands over to Today once the dot has landed and Today is ready, and never after the animation ends.
+// The splash hands over to Today once the whole animation has played and Today is ready, and never after 1.2 s.
 struct SplashTests {
-    @Test func todayReadyEarlyWaitsOnlyForTheDotToLand() {
-        #expect(Splash.wait(ready: true, reduced: false, elapsed: .milliseconds(300)) == .milliseconds(620))
+    @Test func todayReadyEarlyWaitsForTheWholeAnimation() {
+        #expect(Splash.wait(ready: true, reduced: false, elapsed: .milliseconds(300)) == .milliseconds(780))
     }
 
-    @Test func todayReadyAfterTheDotLandedCutsAtOnce() {
-        #expect(Splash.wait(ready: true, reduced: false, elapsed: .milliseconds(1000)) == .zero)
+    @Test func todayReadyWhileTheWordmarkRisesWaitsForItToFinish() {
+        // The dot has landed (920 ms) but the wordmark rises until 1080 ms: leaving here cut it off.
+        #expect(Splash.wait(ready: true, reduced: false, elapsed: .milliseconds(920)) == .milliseconds(160))
+    }
+
+    @Test func todayReadyAfterTheAnimationCutsAtOnce() {
+        #expect(Splash.wait(ready: true, reduced: false, elapsed: .milliseconds(1100)) == .zero)
     }
 
     @Test func aSlowLoadNeverHoldsTheSplashPastTheAnimation() {

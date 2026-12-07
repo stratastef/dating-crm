@@ -67,13 +67,14 @@ struct Splash: View {
         .frame(width: Self.size, height: Self.size)
     }
 
-    /// How much longer the splash stays, `elapsed` after it showed: until the dot has landed (at once with motion
-    /// reduced) and Today is ready, and never past the end of the animation. A slower load shows Today's own loading
-    /// state instead, so the splash never makes anyone wait.
+    /// How much longer the splash stays, `elapsed` after it showed: until the whole animation has played, the
+    /// wordmark included (at once with motion reduced), and Today is ready, and never past 1.2 s. Leaving any earlier
+    /// cut the wordmark off mid-rise. A slower load shows Today's own loading state instead, so the splash never makes
+    /// anyone wait long.
     static func wait(ready: Bool, reduced: Bool, elapsed: Duration) -> Duration {
-        let landed: Duration = reduced ? .zero : .milliseconds(920)
+        let played: Duration = reduced ? .zero : .milliseconds(1080)  // the wordmark has risen
         let end: Duration = .milliseconds(1200)
-        return max(min(ready ? max(elapsed, landed) : end, end) - elapsed, .zero)
+        return max(min(ready ? max(elapsed, played) : end, end) - elapsed, .zero)
     }
 }
 

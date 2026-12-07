@@ -13,7 +13,7 @@ The design is the "Animated splash" artboard on the brand canvas.
   - 560–920 ms: the dot lands at one o'clock, scaling to 1.18 and settling at 1. Use a spring with about 0.55 damping.
   - 760–1080 ms: the wordmark rises 8 pt and fades in.
   - About 1.2 s: crossfade to Today.
-- **Never longer than the load.** If the session check and Today's data are ready by the time the dot lands (about 0.9 s), cut to Today then. The splash never makes anyone wait.
+- **Never longer than the load.** If the session check and Today's data are ready before the wordmark has risen (1080 ms), let the animation finish, then fade to Today. Cutting at the dot's landing (0.9 s) left the wordmark half risen. The splash never makes anyone wait.
 - **Dark mode:** white ring, `#A5B4FC` dot, on black.
 - **Reduce Motion and Low Power Mode:** one 300 ms fade of the finished mark, the same rule as ADR 0009's motion.
 - **No haptic on launch.** It would fire on every cold start and mean nothing.
