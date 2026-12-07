@@ -89,6 +89,10 @@ _Avoid_: Urgent, priority
 How the user writes, learned from their past chats, their edits to drafts and the voice questionnaire. Every draft is written from it.
 _Avoid_: Voice, persona
 
+**Match style**:
+How one match texts (length, emoji, questions, capitals, energy), measured from their own messages. Every draft for them keeps the user's style profile and meets the match style; a draft outside it is rewritten once.
+_Avoid_: Persona, their voice
+
 **Voice questionnaire**:
 The setup questions about how the user texts. The style profile needs it before the first draft.
 
