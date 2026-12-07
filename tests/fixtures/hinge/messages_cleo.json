@@ -1,0 +1,39 @@
+{
+  "messages": [
+    {
+      "type": "ADMM",
+      "message_id": 3000,
+      "message": "You matched with Cleo",
+      "created_at": 1763660000000,
+      "channel_url": "",
+      "custom_type": "",
+      "data": ""
+    },
+    {
+      "type": "MESG",
+      "message_id": 3001,
+      "message": "Hi! How was your weekend?",
+      "created_at": 1763661600000,
+      "channel_url": "",
+      "custom_type": "",
+      "data": "",
+      "user": {
+        "user_id": "5e1f0000000000000000c003",
+        "nickname": "Cleo"
+      }
+    },
+    {
+      "type": "MESG",
+      "message_id": 3002,
+      "message": "Hey Cleo, good thanks. You?",
+      "created_at": 1763661900000,
+      "channel_url": "",
+      "custom_type": "",
+      "data": "",
+      "user": {
+        "user_id": "5e1f00000000000000000001",
+        "nickname": "Stefan"
+      }
+    }
+  ]
+}

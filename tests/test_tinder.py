@@ -326,7 +326,7 @@ def connector_states(client) -> dict[str, tuple]:
 def test_each_dating_app_reports_its_connector_state(client, app, tinder):
     assert connector_states(client) == {
         "tinder": ("not_connected", None),
-        "hinge": ("no_connector", None),
+        "hinge": ("not_connected", None),
         "bumble": ("no_connector", None),
     }
 
@@ -342,7 +342,7 @@ def test_each_dating_app_reports_its_connector_state(client, app, tinder):
 
 
 def test_only_an_app_with_a_connector_can_be_marked_copilot_only(client):
-    assert client.put("/connectors/hinge/copilot-only").status_code == 404
+    assert client.put("/connectors/bumble/copilot-only").status_code == 404
 
 
 def test_a_pasted_token_connects_a_copilot_only_app_and_the_next_sync_runs(client, app, tinder):

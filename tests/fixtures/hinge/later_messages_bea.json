@@ -1,0 +1,17 @@
+{
+  "messages": [
+    {
+      "type": "MESG",
+      "message_id": 2001,
+      "message": "Hello there",
+      "created_at": 1763740000000,
+      "channel_url": "",
+      "custom_type": "",
+      "data": "",
+      "user": {
+        "user_id": "5e1f0000000000000000b002",
+        "nickname": "Bea"
+      }
+    }
+  ]
+}
