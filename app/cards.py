@@ -276,6 +276,11 @@ def store_profile(db: Connection, user_id: int, card_id: int, profile: dict, pho
         text("UPDATE cards SET profile = CAST(:profile AS jsonb) WHERE id = :card_id AND user_id = :user_id"),
         {"profile": MatchProfile.model_validate(profile).model_dump_json(), "card_id": card_id, "user_id": user_id},
     )
+    from app.lookalikes import queue_vibe  # imported here: app.lookalikes reaches modules that import this one
+    from app.reads import queue_read
+
+    queue_read(db, user_id, card_id)  # a first read sees the photos; it queues the vibe when done
+    queue_vibe(db, user_id, card_id)  # the profile alone, until then
     for url in photos:
         db.execute(
             text(

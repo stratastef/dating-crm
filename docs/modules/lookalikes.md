@@ -1,0 +1,12 @@
+# Look-alikes
+
+`app/lookalikes.py`; the table is `match_vibes` (one row per card, pgvector, migration `t75_match_vibes`).
+
+- **What it is.** Matches whose profiles have a similar vibe, and which personas worked on them, so a new match gets the approaches that worked on look-alikes. It sharpens as the user's history grows.
+- **A card's vibe** (`digest()`) is its profile (`profile_lines()`: bio, prompts, age, job, school, city, facts) and its match read's lifestyle lines: `interests`, `values`, `photos` (settings, activities, style, how the photos are taken) and `texting_style`. `tone` is left out (it is advice, not the match). It is embedded with the moments model (see "Moments").
+- **The line:** a vibe never holds a protected trait. Inferences with `protected_trait` set are left out in SQL, whatever the user's opt-in. The match read drops any inference that names an identifiable place (Jev check `names_place`: a named venue, street, neighbourhood, landmark, gym or workplace), and its prompt asks for kinds of place only (see "Match read").
+- **When it is built:** the `match_vibe` job, queued by `queue_vibe()` when sync stores a profile (`store_profile()`), when a read is stored (`read_match()`) and when the user corrects an inference. Sync also queues a first `match_read` job for a card with no read (`reads.queue_read()`), so its photos count. That is one Claude call with images per new synced match, paid from the AI budget. A card with nothing to go on keeps no vibe.
+- **A card's result:** `worked` once numbers were swapped or a date set (`led_to_date`, or stage Number swapped or later); `fizzled` when Stalled or Archived without either; otherwise none, and it is not a look-alike yet.
+- **`nearest(db, user_id, card_id)`:** the 10 other cards with the nearest vibe and a result, at least 0.5 similar, with the persona of each (the card's, else that of its past-chat copy).
+- **In drafts:** `hint_lines()` makes the `<lookalikes>` block, persona by persona ("playful: 2 worked, 0 fizzled"), from 3 look-alikes up; Claude is told to weigh it when it picks the persona. `boosts()` gives `moments.similar()` the look-alikes that worked: their moments rank as if up to `LOOKALIKE_BOOST` (1.3) times as similar, scaled by how alike.
+- **Not built:** imported past chats from paste or screenshots have no profile, so they are never look-alikes; those copied from a card are, through the card.

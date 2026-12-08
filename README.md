@@ -27,6 +27,7 @@ Product spec: [Dating CRM Spec.md](Dating%20CRM%20Spec.md). Agent docs: `CLAUDE.
 | `app/past_chats.py` | Past chats: imported chats to learn from, routes under `/past-chats`, and the `persona_notes` job |
 | `app/moments.py` | Moments: chats cut into what they said and how the user replied, embedded with pgvector; `similar()` for drafts |
 | `app/embeddings.py` | `embed()`, the only way to embed text: a small open model run on the server |
+| `app/lookalikes.py` | Look-alikes: each match's profile vibe, embedded, and which personas worked on matches with similar profiles |
 | `app/reads.py` | The match read: inferences about a match, the user's corrections, card photos and the protected-trait opt-in |
 | `app/send.py` | Sending a draft: `POST /drafts/{id}/send`, `/undo-send`, `/send-now` and `/hold`, `queue_send()`, `cancel_send()`, `drop_planned_sends()` and the `send_draft` job |
 | `app/timing.py` | Send timing: `formula()`, `send_time()` (the hard bounds), `night_rule()` (the night window, at planning and at send time), `opener_time()` and `outside_night()` |
@@ -84,6 +85,7 @@ Read the doc for a module before you change it or call it. Review rules live in 
 - [Personas](docs/modules/personas.md)
 - [Past chats](docs/modules/past-chats.md)
 - [Moments](docs/modules/moments.md)
+- [Look-alikes](docs/modules/lookalikes.md)
 - [Screenshot import](docs/modules/screenshot-import.md)
 - [Handover](docs/modules/handover.md)
 - [Chat autopilot](docs/modules/chat-autopilot.md)

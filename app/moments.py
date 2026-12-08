@@ -24,6 +24,7 @@ EMBED_LIMIT = 500  # moments one `embed_moments` run embeds; it queues itself ag
 OUTCOME_BOOST = {"date": 1.2, "number": 1.1}
 GOOD_DATE_BOOST = 1.25  # a live chat whose date the user rated good
 PERSONA_BOOST = 1.2
+LOOKALIKE_BOOST = 1.3  # a moment from a match with an identical profile vibe; scaled by how alike
 
 
 def _line(sender: str, body: str) -> str:
@@ -155,18 +156,26 @@ class Moment:
 
 
 def similar(
-    db: Connection, user_id: int, card_id: int, query: str, persona: str | None = None, limit: int = 5
+    db: Connection,
+    user_id: int,
+    card_id: int,
+    query: str,
+    persona: str | None = None,
+    limit: int = 5,
+    lookalikes: dict[int, float] | None = None,
 ) -> list[Moment]:
     """The past moments most like `query` (the card's last lines, or what an opener goes from), from chats that
     went well and not from this card, ranked by similarity with the outcome and persona boosts. Empty when
-    nothing can be embedded."""
+    nothing can be embedded. A moment from a look-alike match (`lookalikes`: card ID to profile similarity, see
+    `app/lookalikes.py`) ranks as if up to `LOOKALIKE_BOOST` times as similar."""
     vectors = embeddings.embed(db, user_id, [query])
     if not vectors:
         return []
     rows = db.execute(
         text(
             """
-            SELECT m.past_chat_id, m.card_id, m.context, m.reply, c.date_rating,
+            SELECT m.past_chat_id, m.card_id, coalesce(m.card_id, p.card_id) AS source_card, m.context, m.reply,
+                   c.date_rating,
                    1 - (m.embedding <=> CAST(:query AS vector)) AS similarity,
                    coalesce(p.outcome, CASE WHEN c.led_to_date THEN 'date' END) AS outcome,
                    coalesce(p.persona, cp.persona) AS persona
@@ -193,6 +202,7 @@ def similar(
             * OUTCOME_BOOST.get(row.outcome, 1)
             * (GOOD_DATE_BOOST if is_good_date(row.date_rating) else 1)
             * (PERSONA_BOOST if persona and row.persona == persona else 1)
+            * (1 + (LOOKALIKE_BOOST - 1) * (lookalikes or {}).get(row.source_card, 0))
         )
 
     found: list[Moment] = []
