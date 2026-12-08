@@ -3,16 +3,19 @@ import SwiftUI
 /// The animated splash (docs/brand/motion-and-haptics.md), over the app on a cold launch only: `DatingCRMApp` keeps it
 /// in state that lives as long as the process, so a resume never shows it. The generated launch screen before it is
 /// blank paper, so nothing jumps. The hour ring draws clockwise from just past one o'clock, the dot lands at one
-/// o'clock, the wordmark rises. With motion reduced, the finished mark shows and leaves in one 300 ms fade.
+/// o'clock, the wordmark rises. With motion reduced, the finished mark shows for 600 ms, then fades.
 /// No haptic: it would play on every cold start and mean nothing.
 struct Splash: View {
     /// Today's first load is over, or there is no Today to wait for.
     let ready: Bool
-    /// Called when the splash should go. `DatingCRMApp` fades it out.
+    /// Called, inside the fade's animation, when the splash should go. `DatingCRMApp` removes it.
     let finish: () -> Void
 
     @Environment(\.motionReduced) private var motionReduced
-    @State private var shown = ContinuousClock.now
+    @Environment(\.scenePhase) private var scenePhase
+    /// When the app came to the foreground, so the splash is on screen. On a cold launch iOS can still be showing the
+    /// launch screen when the view first appears: starting then played part of the animation, or all of it, unseen.
+    @State private var shown: ContinuousClock.Instant?
     @State private var ring = 0.0
     @State private var dot = 0.0
     @State private var word = false
@@ -35,17 +38,23 @@ struct Splash: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Color(uiColor: .systemBackground).ignoresSafeArea() }  // paper, as on the launch screen
         .accessibilityHidden(true)
-        .task {
-            guard !motionReduced else { return }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active, shown == nil { shown = .now }
+        }
+        .task(id: shown) {
+            guard shown != nil, !motionReduced else { return }
             withAnimation(.easeInOut(duration: 0.52).delay(0.12)) { ring = 1 }
             withAnimation(.easeOut(duration: 0.18).delay(0.56)) { dot = 1.18 }
             withAnimation(.easeOut(duration: 0.32).delay(0.76)) { word = true }
             try? await Task.sleep(for: .milliseconds(740))
             withAnimation(.spring(duration: 0.18, bounce: 0.45)) { dot = 1 }  // damping 0.55, settled by 920 ms
         }
-        .task(id: ready) {
+        .task(id: Gate(ready: ready, shown: shown)) {
+            guard let shown else { return }
             try? await Task.sleep(for: Self.wait(ready: ready, reduced: motionReduced, elapsed: .now - shown))
-            if !Task.isCancelled { finish() }
+            guard !Task.isCancelled else { return }
+            // 450 ms reads as a handover rather than a cut; with motion reduced, ADR 0009's 300 ms fade.
+            withAnimation(.easeInOut(duration: motionReduced ? 0.3 : 0.45)) { finish() }
         }
     }
 
@@ -67,12 +76,18 @@ struct Splash: View {
         .frame(width: Self.size, height: Self.size)
     }
 
+    private struct Gate: Equatable {
+        let ready: Bool
+        let shown: ContinuousClock.Instant?
+    }
+
     /// How much longer the splash stays, `elapsed` after it showed: until the whole animation has played, the
-    /// wordmark included (at once with motion reduced), and Today is ready, and never past 1.2 s. Leaving any earlier
-    /// cut the wordmark off mid-rise. A slower load shows Today's own loading state instead, so the splash never makes
-    /// anyone wait long.
+    /// wordmark included, and Today is ready, and never past 1.2 s. Leaving any earlier cut the wordmark off mid-rise.
+    /// With motion reduced (Reduce Motion or Low Power Mode) the finished mark still holds for 600 ms: leaving at once
+    /// read as a flicker. A slower load shows Today's own loading state instead, so the splash never makes anyone wait
+    /// long.
     static func wait(ready: Bool, reduced: Bool, elapsed: Duration) -> Duration {
-        let played: Duration = reduced ? .zero : .milliseconds(1080)  // the wordmark has risen
+        let played: Duration = .milliseconds(reduced ? 600 : 1080)  // the mark has been seen; the wordmark has risen
         let end: Duration = .milliseconds(1200)
         return max(min(ready ? max(elapsed, played) : end, end) - elapsed, .zero)
     }

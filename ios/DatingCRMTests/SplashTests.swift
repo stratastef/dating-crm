@@ -22,8 +22,10 @@ struct SplashTests {
         #expect(Splash.wait(ready: false, reduced: false, elapsed: .milliseconds(1500)) == .zero)
     }
 
-    @Test func withMotionReducedTheFinishedMarkGoesAsSoonAsTodayIsReady() {
-        #expect(Splash.wait(ready: true, reduced: true, elapsed: .zero) == .zero)
+    @Test func withMotionReducedTheFinishedMarkHoldsBrieflyThenGoes() {
+        // Leaving at once (signed out, or Today already loaded) read as a flicker.
+        #expect(Splash.wait(ready: true, reduced: true, elapsed: .zero) == .milliseconds(600))
+        #expect(Splash.wait(ready: true, reduced: true, elapsed: .milliseconds(700)) == .zero)
         #expect(Splash.wait(ready: false, reduced: true, elapsed: .milliseconds(200)) == .milliseconds(1000))
     }
 }

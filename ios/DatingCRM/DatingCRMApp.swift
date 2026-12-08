@@ -35,7 +35,7 @@ struct DatingCRMApp: App {
                 if splash {
                     // Only the tabs open on Today, whose data the splash waits for.
                     Splash(ready: todayLoaded || session.client == nil || session.isNewAccount) {
-                        withAnimation(.easeInOut(duration: 0.3)) { splash = false }
+                        splash = false  // inside the splash's own fade
                     }
                     .modifier(MotionReducedReader())
                     .transition(.opacity)
