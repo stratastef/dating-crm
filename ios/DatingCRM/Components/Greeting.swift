@@ -174,7 +174,7 @@ struct GreetingRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, Space.s)
-        .padding(.bottom, Space.l)  // with the row gap, 24 pt to the count: the header, then the news
+        .padding(.bottom, Space.s)  // the list adds the rest: about 52 pt to the count, as between the other blocks
         .accessibilityElement(children: .combine)
     }
 }
