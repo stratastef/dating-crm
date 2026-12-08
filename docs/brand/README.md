@@ -40,6 +40,7 @@ An hour ring with one dot at one o'clock. The ring is an hour of your time; the 
 <img src="goodhour-lockup.svg" width="320" alt="Goodhour lockup">
 
 - `goodhour`, lowercase, in **Newsreader SemiBold (600)**, tracking −2%.
+- The iOS app bundles Newsreader SemiBold at its 36 pt optical size (`ios/DatingCRM/Fonts/`) and sets the lockup in it on Sign in (`Lockup.swift`).
 - Newsreader (Production Type, SIL Open Font License) is an optically sized transitional serif, close to New York. It is free to ship on the web, in App Store art and in print.
 - Don't set the wordmark in New York or SF Pro. Apple licenses both only for UI on Apple platforms, which rules out a logo on the web or in print.
 - Lockup: mark on the left. The mark's diameter spans the wordmark from ascender to descender. The gap is 0.3 × the mark's diameter.
@@ -105,6 +106,7 @@ For the web app:
 - Tinted and clear appearances: the system derives them from the layers. Keep the dot on its own layer so it stays a separate value when tinted, and so Liquid Glass catches it as its own object.
 - The ring's outer diameter is 588 of 1024 (57%). That stays inside the 80% safe zone of maskable web icons.
 - Leave out text, hearts, flames and chat bubbles.
+- In the app today: `ios/DatingCRM/Assets.xcassets/AppIcon.appiconset` holds 1024 px PNGs rendered from the two SVGs, plus a tinted one (black field, white ring, `#8E8E93` dot, so the dot stays its own value). Replace it with the layered Icon Composer file when one is made.
 - Web: use the same art for `apple-touch-icon` (180 px) and the maskable PWA icons (192 and 512 px). The favicon is `goodhour-mark.svg`, which already follows the dark-mode media query.
 
 ## Voice and tone

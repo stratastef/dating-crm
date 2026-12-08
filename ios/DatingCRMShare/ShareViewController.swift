@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// What the share sheet opens for "Dating CRM": sends the shared screenshot to the server and shows the draft.
+/// What the share sheet opens for "Goodhour": sends the shared screenshot to the server and shows the draft.
 final class ShareViewController: UIViewController {
     private let model = ScreenshotImport()
 

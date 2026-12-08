@@ -7,7 +7,7 @@ Routes are in `app/reads.py`; the tables are `inferences` (one row per card and 
 | `POST /cards/{id}/read` | Have Claude read the match from the notes, the conversation and the card's photos, and store the inferences. |
 | `GET /cards/{id}/read` | The card's inferences. Empty until a read is made. |
 | `PATCH /inferences/{id}` | Store the user's correction. Body: `{"corrected": "..."}`. |
-| `POST /cards/{id}/photos` | Attach a photo of the match by `https` URL. Body: `{"url": "..."}`. Connectors and screenshot import can insert into `card_photos` directly. |
+| `POST /cards/{id}/photos` | Attach a photo of the match by `https` URL. Body: `{"url": "..."}`. A URL the card already has is kept once (`card_photos` is unique per card and URL). Sync adds the dating app's photos with `store_profile()` in `app/cards.py`. |
 | `GET` and `PUT /settings/protected-trait-guesses` | Read or set the opt-in. Body: `{"enabled": true}`. Off by default. |
 
 - An inference is `{"id", "card_id", "kind", "value", "evidence", "confidence", "corrected", "confidence_word"}`. `kind` is `texting_style`, `interests`, `values`, `photos` or `tone`; `confidence` is 0 to 1. `value` is Claude's; the value to use is `corrected` if set, else `value`.

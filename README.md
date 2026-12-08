@@ -108,6 +108,7 @@ Read the doc for a module before you change it or call it. Review rules live in 
 - [Today](docs/modules/today.md)
 - [Status strip](docs/modules/status-strip.md)
 - [Setup](docs/modules/setup.md)
+- [Demo data](docs/modules/demo-data.md)
 
 ## Run the stack
 

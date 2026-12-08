@@ -37,7 +37,8 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `SuggestedSendTime(draft:)` | `SuggestedSendTime.swift` | "Best sent around 20:15 · reason" for the user's draft while its send time is ahead; in the draft's `Inset`. Review and the composer. |
 | `SendAtButton(at:action:)` | `SendAtButton.swift` | Send at: a secondary capsule "Send at 20:15" next to Send; VoiceOver reads "Send tomorrow at 07:05". |
 | `HandoverBanner(client:card:handover:message:copied:changed:)` | `HandoverBanner.swift` | A card paused for handover, at the end of its chat (see "Cards and messages", On the phone). `HandoverBanner.reason(triggers)` words the trigger codes; Review uses it too. `HandoverBanner.words(_:)` is the one place a trigger code is put into words: `short` for the Pipeline's status line, `sentence` for the banner and Review. |
-| `FacePhoto(name:photo:)` | `FacePhoto.swift` | A face that fills its frame: the photo, or a 96 pt monogram at the top of the soft accent. For Review items and the card header. |
+| `FacePhoto(name:photo:window:)` | `FacePhoto.swift` | A face that fills its frame: the photo, or a 96 pt monogram at the top of the soft accent. For Review items and the card header. `window` is the height left open above a plate. |
+| `FramedPhoto(url:window:placeholder:)`, `FaceFraming` | `FaceFraming.swift` | Face-aware framing: Vision finds the largest face on the phone (cached per URL for the session) and the photo is placed so the face sits centered in the top `window` points, above a plate. When the photo cannot both cover the frame and keep the face there, it covers the width and the window and a blurred copy fills the rest, so glass still sits on the photo. With no face found it is a plain centered fill. Used by `FacePhoto` and Swipe's photos. |
 | `.blurredFace()` (`BlurredFace`) | `BlurredFace.swift` | Blur photos (ADR 0009): put it on a loaded face image, inside its clip. With the setting on, the face is blurred until tapped, and that tap reveals instead of reaching the row. `Avatar`, `FacePhoto` and Swipe's photos use it; a new face (the card header) uses one of those or this. The setting is the server's (`blur_photos`); the app keeps a copy in `@AppStorage(BlurredFace.key)`, which `MainTabView` refreshes on launch and `PrivacyView` on each change. |
 | `AdaptiveStack` | `AdaptiveStack.swift` | Side by side, stacked at accessibility text sizes. For row metadata and button pairs. |
 | `AutonomySections(levels:choose:)` | `AutonomySections.swift` | One list section per job (Chat, Optimize profiles, Swipe) listing the four levels with `AutonomyLevel.summary`. The host loads the levels and saves the choice. Used by `AutopilotView` and the setup step. |
@@ -57,7 +58,7 @@ Type: SF Pro text styles. New York (`.fontDesign(.serif)`) only for explanations
 
 Both follow `docs/brand/motion-and-haptics.md`.
 
-- **Splash.** `DatingCRMApp` lays `Splash` over the app on a cold launch: its state lives as long as the process, so a resume never shows it. The generated launch screen stays blank. The ring draws, the dot lands, the wordmark rises (New York stands in for Newsreader, which the app does not bundle). It fades out once the dot has landed (920 ms) and Today's first load is over (`\.todayLoaded`), at 1.2 s at the latest, at once when there is no Today to wait for (sign-in, setup). With motion reduced: the finished mark and one 300 ms fade. No haptic.
+- **Splash.** `DatingCRMApp` lays `Splash` over the app on a cold launch: its state lives as long as the process, so a resume never shows it. The generated launch screen stays blank. The ring draws, the dot lands, the wordmark rises (New York stands in for Newsreader, which the app does not bundle). It fades out once the whole animation has played (the wordmark is up at 1080 ms) and the finished mark has held 600 ms, and Today's first load is over (`\.todayLoaded`), at 1.68 s at the latest. With no Today to wait for (sign-in, setup) it goes as soon as the animation has played. The clock and the animation start when the app is active, not when the view first appears, since on a cold launch iOS can still be showing the launch screen then. The fade out takes 450 ms: the splash fades itself, and `DatingCRMApp` removes it once it is invisible (an animation around the app-level state was lost, so it vanished in one frame). With motion reduced (Reduce Motion or Low Power Mode): the finished mark holds for 600 ms, then one 300 ms fade. Haptic: the hour (`HourRing`) starts 290 ms in, so its full tap lands with the dot at 740 ms; with motion reduced, one soft tap.
 - **Haptics.** `.sensoryFeedback` on the view that changes, played on the tap, not on the server's answer. Sign-in's done and fail follow the server. Done plays at the app root: sign-in is gone by then.
 
 | Moment | Haptic | Where |
@@ -75,7 +76,7 @@ Both follow `docs/brand/motion-and-haptics.md`.
 | Approve a paid item | thud | Review, Swipe's Super Like |
 | The strip starts to say the AI budget is reached or a connector signed out | fail | `StatusStrip`, not on the first load |
 
-Silent: the splash, scrolling, navigation, tab switches, the Pipeline's rows moving and anything autopilot does in the background. The Simulator plays no haptics, so each row is a manual check on an iPhone.
+Silent: scrolling, navigation, tab switches, the Pipeline's rows moving and anything autopilot does in the background. The Simulator plays no haptics, so each row is a manual check on an iPhone.
 
 ## Screens
 

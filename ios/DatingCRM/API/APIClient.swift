@@ -92,6 +92,30 @@ struct APIClient {
         try await send("PATCH", "drafts/\(draftID)", body: Self.encoder.encode(["edited": text]))
     }
 
+    /// New drafts from a pending one (the long press on the chat's draft). With `tone`, the draft rewritten in it
+    /// (`shorter`, `funnier`, `warmer`, `bolder`); without, other takes. `replace` dismisses the draft once its
+    /// rewrite is stored; without it, dismiss the takes the user does not keep.
+    func rewrite(draftID: Int, tone: String? = nil, count: Int = 1, replace: Bool = false) async throws -> [Draft] {
+        try await send(
+            "POST", "drafts/\(draftID)/rewrite",
+            body: Self.encoder.encode(Rewrite(tone: tone, count: count, replace: replace)))
+    }
+
+    /// How Goodhour writes to this match. Nil when the server has no personas yet (`404`).
+    func persona(cardID: Int) async throws -> PersonaState? {
+        do {
+            return try await send("GET", "cards/\(cardID)/persona")
+        } catch let missing as APIError where missing.status == 404 {
+            return nil
+        }
+    }
+
+    /// Picks the persona for every future draft of the card, or with nil hands the choice back to automatic.
+    func setPersona(cardID: Int, name: String?) async throws -> PersonaState {
+        let body: [String: String?] = ["persona": name]
+        return try await send("PUT", "cards/\(cardID)/persona", body: Self.encoder.encode(body))
+    }
+
     /// Has the server read a screenshot of a chat or profile into the match's card, and returns a draft for it.
     func importScreenshot(jpeg: Data) async throws -> Draft {
         try Self.decoder.decode(Draft.self, from: await data("POST", "screenshots", body: jpeg, contentType: "image/jpeg"))
@@ -513,6 +537,12 @@ struct APIClient {
         encoder.dateEncodingStrategy = .formatted(dayFormat)
         return encoder
     }()
+}
+
+private struct Rewrite: Encodable {
+    let tone: String?
+    let count: Int
+    let replace: Bool
 }
 
 struct SignedIn: Decodable {

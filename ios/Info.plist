@@ -8,6 +8,11 @@
 	<!-- The server the app signs in to with a phone number. -->
 	<key>ServerURL</key>
 	<string>https://crm.mithrandir.one</string>
+	<!-- The wordmark's face (Newsreader, SIL Open Font License; see Fonts/Newsreader-OFL.txt). -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>Newsreader-SemiBold.ttf</string>
+	</array>
 	<!-- Lets the app reach a development server over plain http on localhost or the LAN. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>

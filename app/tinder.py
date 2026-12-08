@@ -27,7 +27,8 @@ class TinderConnector(Connector):
         self._person_of: dict[str, str] = {}  # match id -> the other person's user id
 
     def read_matches(self, token: str) -> list[dict]:
-        """Every match: `id`, `name`, `has_messages`, and `last_message_id` (None if unknown or no messages)."""
+        """Every match: `id`, `name`, `has_messages`, `last_message_id` (None if unknown or no messages), `photos`
+        (URLs, in the app's order) and `profile` (the `MatchProfile` fields Tinder gives)."""
         matches = []
         with self._client(token) as client:
             # The web client lists matches without and with messages separately.
@@ -37,12 +38,15 @@ class TinderConnector(Connector):
                     preview = match.get("messages") or []
                     # Newest by date, so the order of the preview list does not matter.
                     newest = max(preview, key=lambda message: message["sent_date"], default=None)
+                    person = match["person"]
                     matches.append(
                         {
                             "id": match["_id"],
-                            "name": match["person"]["name"],
+                            "name": person["name"],
                             "has_messages": has_messages,
                             "last_message_id": newest["_id"] if has_messages and newest else None,
+                            "photos": [photo["url"] for photo in person.get("photos", []) if photo.get("url")],
+                            "profile": _profile(person),
                         }
                     )
         return matches
@@ -144,3 +148,18 @@ def _age(birth_date: str | None) -> int | None:
         return None
     born, today = date.fromisoformat(birth_date[:10]), date.today()
     return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+
+
+def _profile(person: dict) -> dict:
+    """The `MatchProfile` fields of a Tinder match's `person`. Tinder has no prompts; a missing field stays out."""
+    jobs = person.get("jobs") or []
+    schools = person.get("schools") or []
+    title = (jobs[0].get("title") or {}).get("name") if jobs else None
+    company = (jobs[0].get("company") or {}).get("name") if jobs else None
+    return {
+        "bio": person.get("bio") or "",
+        "age": _age(person.get("birth_date")),
+        "job": " at ".join(filter(None, [title, company])) or None,
+        "school": schools[0].get("name") if schools else None,
+        "city": (person.get("city") or {}).get("name"),
+    }
