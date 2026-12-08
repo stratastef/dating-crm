@@ -63,7 +63,7 @@ enum GuidedTour {
         Step(
             tab: .you, symbol: "person.crop.circle",
             title: "You",
-            body: "Autopilot sets how much Goodhour does alone, job by job. Pause stops it all at once.",
+            body: "Autopilot sets how much Goodhour does alone, job by job. Change it any time.",
             prompt: "Tap You below for Autopilot and your settings."),
     ]
 
@@ -105,21 +105,30 @@ private struct TourSpotlightReporter: ViewModifier {
     let tab: MainTabView.AppTab
     let active: Bool
     @Environment(\.tourSpotlights) private var spotlights
+    /// The last frame seen. A view that comes back unchanged gets no new geometry change, so it reports this again.
+    @State private var frame: CGRect?
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                guard active, let spotlights, spotlights.frames[tab] != frame else { return }
-                spotlights.frames[tab] = frame
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { new in
+                frame = new
+                publish()
             }
+            .onAppear(perform: publish)
+            .onChange(of: active) { publish() }
             .onDisappear {
-                if active { spotlights?.frames[tab] = nil }
+                if active, spotlights?.frames[tab] == frame { spotlights?.frames[tab] = nil }
             }
+    }
+
+    private func publish() {
+        guard active, let frame, let spotlights, spotlights.frames[tab] != frame else { return }
+        spotlights.frames[tab] = frame
     }
 }
 
 /// The tour over the tabs: a scrim with a hole, and a glass bubble beside the hole that points at it. While a step
-/// waits for its tab, the hole is the whole tab bar (the only place a tap reaches) and a glow rings the tab to tap.
+/// waits for its tab, the hole is that tab (the only place a tap reaches) with a glow around it.
 /// Once the tab is open, the hole is the step's spotlight target and the scrim takes every tap. The welcome has no
 /// hole: its bubble sits at the bottom.
 struct GuidedTourOverlay: View {
@@ -131,6 +140,8 @@ struct GuidedTourOverlay: View {
 
     @Environment(\.motionReduced) private var motionReduced
     @State private var pulse = false
+    /// The bubble's height as last laid out, to place it beside its target.
+    @State private var cardHeight: CGFloat = 170
 
     private var step: GuidedTour.Step { GuidedTour.steps[index] }
     private var waiting: Bool { GuidedTour.waitsForTap(step: index, showing: selection) }
@@ -140,15 +151,16 @@ struct GuidedTourOverlay: View {
             // Full screen, safe areas included: the scrim and the frames share one coordinate space.
             let size = proxy.size
             let insets = Self.windowInsets
-            let tabBar = CGRect(x: 0, y: size.height - 21 - 62 - 8, width: size.width, height: 21 + 62 + 8)
             let tabItem = GuidedTour.tabItemFrame(step.tab, in: size)
+            // Only the tab to tap takes taps: its whole slot, down to the bottom of the screen.
+            let tapArea = CGRect(x: tabItem.minX - 2, y: tabItem.minY - 8, width: tabItem.width + 4, height: size.height - tabItem.minY + 8)
             let spot = target(in: size, origin: proxy.frame(in: .global).origin)
             // What the bubble points at: the tab to tap, or the spotlight.
             let anchor: CGRect? = waiting ? tabItem : spot
             let width = min(size.width - 32, 340)
 
             ZStack(alignment: .topLeading) {
-                scrim(cutout: waiting ? tabItem : spot, catchless: waiting ? tabBar : nil, size: size)
+                scrim(cutout: waiting ? tabItem : spot, catchless: waiting ? tapArea : nil, size: size)
                 if waiting {
                     Capsule()
                         .stroke(Color.accent, lineWidth: 2)
@@ -169,9 +181,12 @@ struct GuidedTourOverlay: View {
         }
         .ignoresSafeArea()
         .accessibilityElement(children: .contain)
-        .onChange(of: selection) { _, tab in
-            // The tap the step waited for.
-            if tab == step.tab { haptic = Haptic(.tap) }
+        .onChange(of: selection) { old, tab in
+            if tab == step.tab {
+                haptic = Haptic(.tap)  // the tap the step waited for
+            } else if index > 0, tab != GuidedTour.steps[index - 1].tab {
+                selection = old  // any other tab: back to where the tour is (that change lands in neither branch)
+            }
         }
         .onAppear {
             guard !motionReduced else { return }
@@ -181,33 +196,35 @@ struct GuidedTourOverlay: View {
         .animation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.4), value: index)
     }
 
-    /// The card with its pointer, below the anchor when there is more room below, else above. Without an anchor, at
-    /// the bottom above the tab bar.
+    /// The card with its pointer: below the anchor when it fits there, else above. When it fits on neither side (a
+    /// tall target, such as a Review item or a Swipe profile), it sits at the top of the screen over the target's
+    /// upper part, without a pointer, so the target's buttons stay in view. Without an anchor, at the bottom.
     @ViewBuilder
     private func bubble(anchor: CGRect?, size: CGSize, insets: UIEdgeInsets, width: CGFloat) -> some View {
         let card = GuidedTourCard(index: $index, haptic: $haptic, waiting: waiting, finish: finish)
             .frame(width: width)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+        let gap: CGFloat = 14
         if let anchor {
-            let below = size.height - anchor.maxY > anchor.minY
+            let top = insets.top + 8
+            let bottom = size.height - 21 - 62 - 12  // above the tab bar
+            let fitsBelow = anchor.maxY + gap + cardHeight <= bottom
+            let fitsAbove = anchor.minY - gap - cardHeight >= top
             let centerX = min(max(anchor.midX, width / 2 + 16), size.width - width / 2 - 16)
             let pointerX = min(max(anchor.midX, centerX - width / 2 + 30), centerX + width / 2 - 30)
-            let gap: CGFloat = 14
-            GlassEffectContainer(spacing: 12) {
-                ZStack(alignment: .topLeading) {
+            let cardY = fitsBelow ? anchor.maxY + gap : fitsAbove ? anchor.minY - gap - cardHeight : top
+            ZStack(alignment: .topLeading) {
+                if fitsBelow || fitsAbove {
+                    // Glass of its own, not in a container with the card: a shared container drew its glass over
+                    // the card's text and blurred it.
                     Color.clear
                         .frame(width: 22, height: 11)
-                        .glassEffect(.regular, in: Pointer(up: below))
-                        .position(x: pointerX, y: below ? anchor.maxY + gap - 5 : anchor.minY - gap + 5)
-                    if below {
-                        card.offset(x: centerX - width / 2, y: anchor.maxY + gap)
-                    } else {
-                        card
-                            .offset(x: centerX - width / 2)
-                            .frame(height: max(anchor.minY - gap, 0), alignment: .bottom)
-                    }
+                        .glassEffect(.regular, in: Pointer(up: fitsBelow))
+                        .position(x: pointerX, y: fitsBelow ? anchor.maxY + gap - 5 : anchor.minY - gap + 5)
                 }
-                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                card.offset(x: centerX - width / 2, y: cardY)
             }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
         } else {
             card
                 .frame(width: size.width, height: size.height - insets.bottom - 90, alignment: .bottom)

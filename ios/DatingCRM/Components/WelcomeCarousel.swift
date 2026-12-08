@@ -14,11 +14,11 @@ struct WelcomeCarousel: View {
 
     static let pages: [Page] = [
         Page(
-            art: .mark, title: "Fewer, better dates.",
-            body: "Goodhour keeps your chats, matches and dates in one calm place."),
+            art: .mark, title: "Your dating life, in one calm place.",
+            body: "Goodhour keeps your chats, matches and dates together, and tells you what needs you."),
         Page(
-            art: .review, title: "You send, or it does.",
-            body: "Replies wait in Review, written in your voice. Nothing reaches a match until you say so."),
+            art: .review, title: "Replies wait for your Send.",
+            body: "Goodhour drafts them in your voice and they wait in Review. With Copilot, nothing reaches a match until you send it."),
         Page(
             art: .pipeline, title: "Every match, in order.",
             body: "The Pipeline groups your matches by who acts next, so no good chat goes quiet by accident."),
@@ -93,8 +93,9 @@ private struct CarouselPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            Spacer(minLength: 0)
             art
-                .frame(maxWidth: .infinity, minHeight: 300, maxHeight: 340)
+                .frame(maxWidth: .infinity, minHeight: 280, maxHeight: 340)
             Text(page.title)
                 .font(.largeTitle.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
@@ -104,7 +105,8 @@ private struct CarouselPage: View {
                 .fontDesign(.serif)
                 .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 160)  // the controls
+            Spacer(minLength: 0)
+            Color.clear.frame(height: 150)  // the controls
         }
         .padding(.horizontal, 28)
         .padding(.top, 24)
@@ -142,23 +144,32 @@ private struct CarouselPage: View {
             }
             .rotationEffect(.degrees(2))
         case .autonomy:
-            VStack(spacing: 0) {
-                ForEach(
-                    [("Chat", "Copilot"), ("Swipe", "Copilot"), ("Profiles", "Off"), ("Pause all", "")], id: \.0
-                ) { job, level in
+            ArtCard {
+                ForEach([("Chat", "Copilot"), ("Swipe", "Copilot"), ("Profiles", "Off")], id: \.0) { job, level in
                     HStack {
-                        Text(job)
+                        Text(job).font(.subheadline.weight(.semibold))
                         Spacer()
-                        Text(level).foregroundStyle(level == "Off" ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.accent))
+                        Text(level)
+                            .font(.subheadline)
+                            .foregroundStyle(level == "Off" ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.accent))
                     }
-                    .font(.body.weight(.medium))
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 48)
-                    if job != "Pause all" { Divider().padding(.leading, 16) }
+                    .frame(minHeight: 30)
+                    Divider()
                 }
+                HStack {
+                    Text("Pause all").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    // A switch, off.
+                    Capsule()
+                        .fill(Color(uiColor: .tertiarySystemFill))
+                        .frame(width: 44, height: 26)
+                        .overlay(alignment: .leading) {
+                            Circle().fill(.white).frame(width: 22, height: 22).padding(.leading, 2)
+                        }
+                }
+                .frame(minHeight: 30)
             }
-            .frame(width: 290)
-            .background { Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 20)) }
+            .rotationEffect(.degrees(-2))
         }
     }
 }
@@ -186,9 +197,9 @@ private struct ArtRow: View {
         HStack(spacing: 10) {
             Text(initial)
                 .fontDesign(.serif)
-                .foregroundStyle(.accent)
+                .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(.accentSoft, in: .circle)
+                .background(Color.accent.opacity(0.55), in: .circle)
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.subheadline.weight(.semibold))
                 Text(line).font(.caption).foregroundStyle(.secondaryText)
