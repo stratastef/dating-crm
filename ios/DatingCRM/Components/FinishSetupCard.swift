@@ -18,6 +18,10 @@ struct FinishSetupCard: View {
 
     @State private var steps: [SetupStep] = []
     @Environment(\.motionReduced) private var motionReduced
+    /// The ring's side, and the width of the icon column every row shares, so the step circles and the done check
+    /// sit under the ring and all the text starts on one edge. Grows with Dynamic Type.
+    @ScaledMetric(relativeTo: .headline) private var mark: CGFloat = 40
+    private let gap: CGFloat = 12
 
     private var ordered: [SetupStep] {
         SetupStep.Step.flowOrder.compactMap { step in steps.first { $0.step == step } }
@@ -28,12 +32,12 @@ struct FinishSetupCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: gap) {
                 ProgressMark(progress: total == 0 ? 0 : Double(total - stepsLeft) / Double(total))
-                    .frame(width: 40, height: 40)
+                    .frame(width: mark, height: mark)
                     .animation(motionReduced ? nil : .easeOut(duration: 0.8).delay(0.2), value: stepsLeft)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Finish setup").font(.headline)
+                    Text("Finish setup").font(.title3.weight(.semibold))
                     Text(stepsLeft == 1 ? "1 step left" : "\(stepsLeft) steps left")
                         .font(.subheadline)
                         .foregroundStyle(.secondaryText)
@@ -50,14 +54,22 @@ struct FinishSetupCard: View {
                     SetupHaptics.choice()
                     open(SetupPage.allCases.first { $0.step == step.step })
                 } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "circle").foregroundStyle(.secondaryText)
-                        Text(step.step.title).frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: gap) {
+                        Image(systemName: "circle")
+                            .foregroundStyle(.secondaryText)
+                            .frame(width: mark)
+                        Text(step.step.title)
+                            .font(.subheadline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondaryText)
+                            .padding(.trailing, 8)
                     }
-                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)  // wrapped rows at large text sizes keep a gap between them
                     .frame(minHeight: 44)
-                    .background(step.step == left.first?.step ? Color.primary.opacity(0.07) : .clear, in: .rect(cornerRadius: 12))
+                    // The next step: a tint as wide as the card's content, edge aligned with the ring.
+                    .background(
+                        step.step == left.first?.step ? Color.primary.opacity(0.07) : .clear,
+                        in: .rect(cornerRadius: 12))
                     .contentShape(.rect)
                 }
                 .accessibilityHint("Opens setup on this step")
@@ -65,17 +77,25 @@ struct FinishSetupCard: View {
             if steps.isEmpty {
                 // Before the rows load, or if they don't: one row that opens setup on the first step left.
                 Button { open(nil) } label: {
-                    Text("Continue setup").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
+                    Text("Continue setup")
+                        .font(.subheadline)
+                        .padding(.leading, mark + gap)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
                 }
             }
             if !done.isEmpty {
-                Label(
-                    "\(done.count) done: " + done.map { $0.step.title.lowercased() }.joined(separator: ", "),
-                    systemImage: "checkmark.circle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.secondaryText)
-                    .padding(.top, 8)
-                    .padding(.horizontal, 8)
+                // Same icon column, text edge and 44 pt pitch as the step rows.
+                HStack(spacing: gap) {
+                    Image(systemName: "checkmark.circle.fill").frame(width: mark)
+                    Text("\(done.count) done: " + done.map { $0.step.title.lowercased() }.joined(separator: ", "))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondaryText)
+                .padding(.vertical, 6)
+                .frame(minHeight: 44)
+                .accessibilityElement(children: .combine)
             }
         }
         // Several buttons in one card: plain, so each takes only its own taps.
