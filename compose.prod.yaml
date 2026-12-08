@@ -16,6 +16,9 @@ services:
       DATABASE_URL: postgresql+psycopg://app:${POSTGRES_PASSWORD:?}@db:5432/app
       # compose.yaml defaults to the log fake for local development; production must name its provider.
       SMS_PROVIDER: ${SMS_PROVIDER:?set SMS_PROVIDER in PRODUCTION_ENV}
+      # Every request comes through Caddy, so without this the sign-in limits per IP (app/sign_in.py) see Caddy's
+      # address and count all clients as one. Safe because the API publishes no port: only Caddy on `edge` reaches it.
+      FORWARDED_ALLOW_IPS: "*"
     # Reached only through Caddy on the shared `edge` network.
     ports: !reset []
     networks:

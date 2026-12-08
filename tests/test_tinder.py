@@ -400,3 +400,41 @@ def test_a_pasted_token_connects_a_copilot_only_app_and_the_next_sync_runs(clien
 
     assert connector_states(client)["tinder"] == ("connected", None)
     assert len(cards(client)) == 3
+
+
+def test_one_chat_tinder_refuses_is_skipped_while_the_session_still_reads_the_profile(client, app, tinder, monkeypatch):
+    serve = StubTinder.__call__
+
+    def refuse_cleo(stub, request):
+        if request.url.path == f"/v2/matches/{CLEO}/messages":
+            stub.requests.append(request)
+            return httpx.Response(401, json={"meta": {"status": 401}})
+        if request.url.path == "/v2/profile":
+            stub.requests.append(request)
+            return httpx.Response(200, json={"data": {}})
+        return serve(stub, request)
+
+    monkeypatch.setattr(StubTinder, "__call__", refuse_cleo)
+    submit_token(client)
+
+    run_jobs(app)
+
+    assert set(cards(client)) == {"Ana", "Bea", "Cleo"}
+    assert connector_states(client)["tinder"] == ("connected", None)
+
+
+def test_a_refused_chat_ends_the_session_when_the_profile_is_refused_too(client, app, tinder, monkeypatch):
+    serve = StubTinder.__call__
+
+    def refuse_cleo(stub, request):
+        if request.url.path in (f"/v2/matches/{CLEO}/messages", "/v2/profile"):
+            stub.requests.append(request)
+            return httpx.Response(401, json={"meta": {"status": 401}})
+        return serve(stub, request)
+
+    monkeypatch.setattr(StubTinder, "__call__", refuse_cleo)
+    submit_token(client)
+
+    run_jobs(app)
+
+    assert connector_states(client)["tinder"] == ("broken", "auth failure")

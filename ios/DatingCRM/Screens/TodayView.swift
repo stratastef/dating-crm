@@ -14,7 +14,8 @@ struct TodayView: View {
     @State private var rating: Card?
     @State private var timeZoneSent = false
     @State private var scrolled: CGFloat = 0
-    @State private var settingUp = false
+    /// Setup open over Today, on the page of the row tapped.
+    @State private var settingUp: SetupOpening?
     @State private var toast: Toast?
     /// The number shown while the count rolls up from 0; nil the rest of the time.
     @State private var rolling: Int?
@@ -38,7 +39,7 @@ struct TodayView: View {
                 TodayHeader(
                     opener: greeting?.opener ?? Greeting.openerNow, line: greeting?.line,
                     review: today?.review ?? ReviewSummary(), shown: shownCount, setup: today?.setup,
-                    openReview: openReview, openSetup: { settingUp = true },
+                    openReview: openReview, openSetup: { settingUp = SetupOpening(start: nil) },
                     hideSetup: { Task { await dismissSetup() } }
                 )
                 .tourSpotlight(.today)
@@ -79,8 +80,8 @@ struct TodayView: View {
                     Task { await rate(card, stars, note) }
                 }
             }
-            .fullScreenCover(isPresented: $settingUp, onDismiss: { Task { await load() } }) {
-                SetupView(client: client) { settingUp = false }
+            .fullScreenCover(item: $settingUp, onDismiss: { Task { await load() } }) { opening in
+                SetupView(client: client, start: opening.start) { settingUp = nil }
             }
             .toast($toast)
             .refreshable { await load() }

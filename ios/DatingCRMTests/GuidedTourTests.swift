@@ -35,8 +35,8 @@ struct GuidedTourTests {
         let size = CGSize(width: 440, height: 956)
         let today = GuidedTour.tabItemFrame(.today, in: size)
         let you = GuidedTour.tabItemFrame(.you, in: size)
-        #expect(abs(today.midX - (21 + 398.0 / 10)) < 0.5)
-        #expect(abs(you.midX - (440 - 21 - 398.0 / 10)) < 0.5)
+        #expect(abs(today.midX - (29 + 382.0 / 10)) < 0.5)
+        #expect(abs(you.midX - (440 - 29 - 382.0 / 10)) < 0.5)
         #expect(abs(today.maxY - (956 - 21 - 2)) < 0.5)
     }
 
