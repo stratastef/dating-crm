@@ -12,8 +12,8 @@ struct QueueView: View {
     @State private var haptic: Haptic?
     /// The match whose full profile is open, from a tap on their face.
     @State private var profile: Card?
-    /// The card the profile's Open chat pushes.
-    @State private var opened: Card?
+    /// The profile grows out of the tapped item and shrinks back into it.
+    @Namespace private var zoom
 
     init(client: APIClient) {
         self.client = client
@@ -82,22 +82,32 @@ struct QueueView: View {
         .navigationDestination(for: Card.self) { card in
             CardDetailView(client: client, card: card) { _ in }
         }
-        .navigationDestination(item: $opened) { card in
-            CardDetailView(client: client, card: card) { _ in }
+        // A page of its own, not a sheet: it zooms out of the item's photo, and a swipe back (or down) puts it back.
+        .navigationDestination(item: $profile) { card in
+            ReviewProfile(client: client, card: card)
+                .navigationTransition(.zoom(sourceID: card.id, in: zoom))
         }
         .environment(\.openProfile) { profile = $0 }
-        .sheet(item: $profile) { card in
-            MatchProfileView(client: client, person: .init(card: card), actions: .reply { opened = card })
+        .environment(\.profileZoom, zoom)
+        .refreshable {
+            // The queue comes back in about 0.2 s, while the spinner is still settling in and the finger is often
+            // still down. Ending a refresh that early can leave the spinner stuck, so it runs at least `minimum`.
+            // The load has its own task, so a view update during the refresh cannot cancel it.
+            async let minimum: Void? = try? Task.sleep(for: Self.minimumRefresh)
+            await Task { await review.load() }.value
+            _ = await minimum
         }
-        // In its own task: a refresh's task ends when the view updates under it, which cancelled the load and
-        // left the spinner stuck.
-        .refreshable { await Task { await review.load() }.value }
         .task { await review.load() }
         .toast($toast)
         .haptic(haptic)
         // The user cleared the last waiting item: Today's count is at zero.
         .haptic(.done, trigger: review.cleared)
     }
+}
+
+extension QueueView {
+    /// How long a pull to refresh runs at the least: long enough for the spinner to settle before it ends.
+    static let minimumRefresh: Duration = .milliseconds(800)
 }
 
 private extension QueueItem {
@@ -108,6 +118,24 @@ private extension QueueItem {
 extension EnvironmentValues {
     /// Opens a match's full profile: set by `QueueView`, called by a tap on the face of an item.
     @Entry var openProfile: (Card) -> Void = { _ in }
+    /// Where the profile's zoom starts: each item's photo is a source, by card ID.
+    @Entry var profileZoom: Namespace.ID? = nil
+}
+
+/// A match's full profile, pushed from Review. Open chat pushes their card on top, so Back returns to the profile.
+private struct ReviewProfile: View {
+    let client: APIClient
+    let card: Card
+
+    @State private var chat: Card?
+
+    var body: some View {
+        MatchProfileView(client: client, person: .init(card: card), actions: .reply { chat = card }, inline: true)
+            .navigationBarTitleDisplayMode(.inline)  // the page's header says the name
+            .navigationDestination(item: $chat) { card in
+                CardDetailView(client: client, card: card) { _ in }
+            }
+    }
 }
 
 /// A face filling the item, with the plate on Liquid Glass over its lower part: the one place glass sits on
@@ -123,6 +151,7 @@ private struct PhotoCard<Plate: View>: View {
     /// The open height above the plate, where the face is framed.
     private static var window: CGFloat { 250 }
     @Environment(\.openProfile) private var openProfile
+    @Environment(\.profileZoom) private var zoom
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) { plate }
@@ -139,6 +168,7 @@ private struct PhotoCard<Plate: View>: View {
             .padding(.top, Self.window - 10)  // the face shows above the plate
             .background { FacePhoto(name: name, photo: photo, window: Self.window) }
             .clipShape(.rect(cornerRadius: 30))
+            .zoomSource(id: card?.id, in: zoom)
             // Over the face only, so the plate's buttons and the draft keep their own taps.
             .overlay(alignment: .top) { face }
     }
@@ -154,6 +184,17 @@ private struct PhotoCard<Plate: View>: View {
             Button(action: open) { FaceTarget() }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(name)'s profile")
+        }
+    }
+}
+
+private extension View {
+    /// The start of the profile's zoom, for an item with a card.
+    @ViewBuilder func zoomSource(id: Int?, in namespace: Namespace.ID?) -> some View {
+        if let id, let namespace {
+            matchedTransitionSource(id: id, in: namespace) { $0.clipShape(.rect(cornerRadius: 30)) }
+        } else {
+            self
         }
     }
 }

@@ -13,7 +13,7 @@ struct MatchProfileView: View {
         case none
         /// Pass and Like, the suggested one filled (Swipe). Each closes the profile first.
         case swipe(suggested: Swipe, answer: (Swipe) -> Void)
-        /// Open the chat (Review). It closes the profile first.
+        /// Open the chat (Review). As a sheet it closes the profile first; inline, the chat goes on top of it.
         case reply(() -> Void)
     }
 
@@ -157,7 +157,7 @@ struct MatchProfileView: View {
             .padding(.bottom, 6)
         case .reply(let open):
             Button("Open chat", systemImage: "bubble.left") {
-                dismiss()
+                if !inline { dismiss() }  // inline, it is a page the chat goes on top of
                 open()
             }
             .buttonStyle(.primaryCapsule)
