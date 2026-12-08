@@ -33,19 +33,17 @@ struct TodayView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                // The greeting is Today's header: the time of day at once, its line once the first load picked it.
-                GreetingRow(opener: greeting?.opener ?? Greeting.openerNow, line: greeting?.line)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                Counter(review: today?.review ?? ReviewSummary(), shown: shownCount, action: openReview)
-                    .tourSpotlight(.today)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                if let setup = today?.setup {
-                    FinishSetupRow(stepsLeft: setup.stepsLeft, motionReduced: motionReduced) { settingUp = true } dismiss: {
-                        Task { await dismissSetup() }
-                    }
-                }
+                // The greeting and the count are Today's header: the time of day at once, its line once the first
+                // load picked it, then the count as one sentence, the Review button and the setup chip.
+                TodayHeader(
+                    opener: greeting?.opener ?? Greeting.openerNow, line: greeting?.line,
+                    review: today?.review ?? ReviewSummary(), shown: shownCount, setup: today?.setup,
+                    openReview: openReview, openSetup: { settingUp = true },
+                    hideSetup: { Task { await dismissSetup() } }
+                )
+                .tourSpotlight(.today)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 if let error {
                     ErrorRow(text: error) { await load() }
                 }
@@ -245,111 +243,152 @@ enum CountUp {
     }
 }
 
-/// The review summary row: how many items wait in Review, large and rolling, and how many are hot leads.
-private struct Counter: View {
+/// Today's header (direction A, version 1): the part of the day as a small label, the greeting's warm line under it,
+/// then one New York sentence with the review count ("7 replies are waiting on you, 2 of them hot."), then the Review
+/// button with the faces of who waits first and, while setup has steps left, the setup chip. Text is in `.primary`
+/// over the color field, where the grey `.secondaryText` falls to about 2:1; the line is told apart by size.
+private struct TodayHeader: View {
+    let opener: String
+    let line: String?
     let review: ReviewSummary
     /// The number to show: the count, or a step of it rolling up.
     let shown: Int
-    let action: () -> Void
+    let setup: SetupSummary?
+    let openReview: () -> Void
+    let openSetup: () -> Void
+    let hideSetup: () -> Void
 
     @Environment(\.motionReduced) private var motionReduced
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 64
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(opener.uppercased())
+                    .font(.footnote.weight(.bold))
+                    .tracking(1.2)
+                    .accessibilityAddTraits(.isHeader)
+                Text(line ?? " ")
+                    .font(.system(.callout, design: .serif))
+                    .opacity(line == nil ? 0 : 0.85)  // holds its place, so nothing jumps when the line comes in
+                    .animation(.easeInOut(duration: 0.4), value: line)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            if review.count > 0 {
+                sentence(shown)
+                    .font(.system(.title, design: .serif, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(motionReduced ? .opacity : .numericText(value: Double(shown)))
+                    .animation(.snappy(duration: 0.15), value: shown)
+                    .padding(.top, Space.m)
+                    .accessibilityLabel(sentence(review.count))
+            }
+            if review.count > 0 || setup != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.s) { actions }
+                    VStack(alignment: .leading, spacing: Space.s) { actions }
+                }
+                .padding(.top, Space.l)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, Space.s)
+        .padding(.bottom, Space.l)
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if review.count > 0 {
+            ReviewButton(faces: review.faces, one: review.count == 1, action: openReview)
+        }
+        if let setup {
+            SetupChip(stepsLeft: setup.stepsLeft, open: openSetup, hide: hideSetup)
+        }
+    }
+
+    /// "7 replies are waiting on you, 2 of them hot.", with `number` as the count: the count in the accent color,
+    /// the hot leads in `.hot`. Grammar follows the real count, so the roll-up from 0 never reads "0 replies".
+    private func sentence(_ number: Int) -> Text {
+        let count = review.count
+        let hot = review.hot
+        let replies = Text(count == 1 ? "\(number) reply" : "\(number) replies").foregroundStyle(.accent)
+        let verb = count == 1 ? "is" : "are"
+        let tail: Text = switch hot {
+        case 0: Text(".")
+        case _ where count == 1: Text(", and it's \(Text("hot").foregroundStyle(.hot)).")
+        case _ where hot >= count: Text(", all of them \(Text("hot").foregroundStyle(.hot)).")
+        default: Text(", \(Text("\(hot)").foregroundStyle(.hot)) of them hot.")
+        }
+        return Text("\(replies) \(verb) waiting on you\(tail)")
+    }
+}
+
+/// The header's main action: up to 3 faces of who waits first, overlapping, then "Review them". Opens Review.
+private struct ReviewButton: View {
+    let faces: [ReviewSummary.Face]
+    let one: Bool
+    let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            // The number beside its words, on one baseline, so the two read as one statement ("6 replies wait for
-            // you") and the number never crowds the line under it. Stacked when they don't fit side by side.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-                    number
-                    words
+            HStack(spacing: Space.s) {
+                if !faces.isEmpty {
+                    HStack(spacing: -9) {
+                        ForEach(Array(faces.enumerated()), id: \.offset) { _, face in
+                            Avatar(name: face.name, photo: face.photoUrl, size: 30)
+                                .overlay { Circle().stroke(.primary, lineWidth: 2) }
+                        }
+                    }
                 }
-                VStack(alignment: .leading, spacing: Space.s) {
-                    number
-                    words
-                }
+                Text(one ? "Review it" : "Review them")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // The same gap below the count as between the greeting and the count, so the header reads as one block.
-            .padding(.bottom, Space.l)
-            .contentShape(.rect)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color(uiColor: .systemBackground))
+            .padding(.leading, faces.isEmpty ? Space.l : 7)
+            .padding(.trailing, Space.l)
+            .frame(minHeight: 44)
+            .background(.primary, in: .capsule)
+            .fixedSize()
+            .contentShape(.capsule)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens Review")
     }
-
-    private var number: some View {
-        Text(shown, format: .number)
-            .font(.display(size: size))
-            .monospacedDigit()
-            .foregroundStyle(.accent)
-            .contentTransition(motionReduced ? .opacity : .numericText(value: Double(shown)))
-            .animation(.snappy(duration: 0.15), value: shown)
-            .accessibilityLabel(Text(review.count, format: .number))
-    }
-
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.title3.weight(.semibold))
-            Text(subtitle).font(.subheadline).foregroundStyle(.secondaryText)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var title: String {
-        switch review.count {
-        case 0: "Nothing waits on you"
-        case 1: "reply waits for you"
-        default: "replies wait for you"
-        }
-    }
-
-    private var subtitle: String {
-        switch review.hot {
-        case 0: review.count == 0 ? "Autopilot has the rest." : "No hot leads."
-        case 1: "1 is a hot lead."
-        default: "\(review.hot) are hot leads."
-        }
-    }
 }
 
-/// "Finish setup" under the count: how many steps are left, opening setup on them, and a button to hide it.
-private struct FinishSetupRow: View {
+/// "Setup 2 of 5" with a small ring, beside the Review button while setup has steps left. Opens setup on those
+/// steps; holding it offers Hide, with Undo in a toast (every step stays under You).
+private struct SetupChip: View {
     let stepsLeft: Int
-    let motionReduced: Bool
     let open: () -> Void
-    let dismiss: () -> Void
+    let hide: () -> Void
 
+    @Environment(\.motionReduced) private var motionReduced
     @State private var shown = 0.0
 
     private var total: Int { SetupStep.Step.allCases.count }
     private var done: Int { max(total - stepsLeft, 0) }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button(action: open) {
-                HStack(spacing: 14) {
-                    ProgressRing(progress: shown, label: "\(done)/\(total)")
-                        .padding(.vertical, Space.xs)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Finish setup").font(.headline)
-                        Text(stepsLeft == 1 ? "1 step left" : "\(stepsLeft) steps left")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondaryText)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Finish setup, \(done) of \(total) steps done")
+        Button(action: open) {
+            HStack(spacing: 7) {
+                ProgressRing(progress: shown)
+                Text("Setup \(done) of \(total)")
             }
-            Button(action: dismiss) {
-                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(.rect)
-            }
-            .accessibilityLabel("Hide Finish setup")
+            .font(.subheadline.weight(.semibold))
+            .padding(.leading, 9)
+            .padding(.trailing, 14)
+            .frame(minHeight: 44)
+            .fixedSize()
+            .contentShape(.capsule)
         }
-        // Two buttons in one row: plain, so each takes only its own taps.
         .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .contextMenu {
+            Button("Hide Finish setup", systemImage: "eye.slash", action: hide)
+        }
+        .accessibilityLabel("Finish setup, \(done) of \(total) steps done")
+        .accessibilityAction(named: "Hide Finish setup", hide)
         .task(id: stepsLeft) {
             let target = Double(done) / Double(max(total, 1))
             withAnimation(motionReduced ? nil : .easeOut(duration: 0.8).delay(0.2)) { shown = target }
@@ -357,23 +396,20 @@ private struct FinishSetupRow: View {
     }
 }
 
-/// Setup's progress as a ring: a faint track, the accent arc for the share done, and "2/5" inside.
+/// Setup's progress as a small ring: a faint track and the accent arc for the share done.
 private struct ProgressRing: View {
     let progress: Double
-    let label: String
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.secondaryText.opacity(0.25), lineWidth: 4)
+            Circle().stroke(Color.secondaryText.opacity(0.3), lineWidth: 3)
             Circle()
                 .trim(from: 0, to: progress)
-                .stroke(.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .stroke(.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Text(label)
-                .font(.caption2.weight(.semibold))
-                .monospacedDigit()
         }
-        .frame(width: 40, height: 40)
+        .frame(width: 22, height: 22)
+        .accessibilityHidden(true)
     }
 }
 

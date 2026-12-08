@@ -195,6 +195,27 @@ struct SetupStep: Codable, Equatable {
 struct ReviewSummary: Codable, Equatable {
     var count = 0
     var hot = 0
+    /// Who waits first, in queue order, one per match, at most 3: the faces on Today's Review button.
+    var faces: [Face] = []
+
+    struct Face: Codable, Equatable, Hashable {
+        var name: String
+        var photoUrl: URL?
+    }
+
+    init(count: Int = 0, hot: Int = 0, faces: [Face] = []) {
+        self.count = count
+        self.hot = hot
+        self.faces = faces
+    }
+
+    /// `faces` may be missing from an older server.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        count = try container.decode(Int.self, forKey: .count)
+        hot = try container.decode(Int.self, forKey: .hot)
+        faces = try container.decodeIfPresent([Face].self, forKey: .faces) ?? []
+    }
 }
 
 struct TodayItem: Codable, Identifiable, Hashable {

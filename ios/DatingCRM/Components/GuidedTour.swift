@@ -44,7 +44,7 @@ enum GuidedTour {
         Step(
             tab: .today, symbol: "calendar",
             title: "Today",
-            body: "This number is what waits on you. Tap it any time to open Review."),
+            body: "This is what waits on you. Tap Review them any time to open Review."),
         Step(
             tab: .review, symbol: "checklist",
             title: "Review",

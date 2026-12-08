@@ -151,30 +151,3 @@ struct Greeting: Equatable {
         return Greeting(opener: opener(part), line: line)
     }
 }
-
-/// Today's header: the greeting's opener large in New York, its line under it once picked. Both are in `.primary`:
-/// the header sits on the strongest part of the color field, where the grey `.secondaryText` falls to about 2:1, while
-/// the label color stays above 4.5:1 in light and dark. The line is told apart by size and weight instead.
-struct GreetingRow: View {
-    let opener: String
-    let line: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            Text(opener)
-                .font(.pageTitle)
-                .accessibilityAddTraits(.isHeader)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(line ?? " ")
-                .font(.lede)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-                .opacity(line == nil ? 0 : 1)  // holds its place, so nothing jumps when the line comes in
-                .animation(.easeInOut(duration: 0.4), value: line)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, Space.s)
-        .padding(.bottom, Space.l)  // with the row gap, 24 pt to the count: the header, then the news
-        .accessibilityElement(children: .combine)
-    }
-}
