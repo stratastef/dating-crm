@@ -17,6 +17,7 @@ struct MainTabView: View {
     @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
     @State private var tourStep = 0
     @State private var tourHaptic: Haptic?
+    @Environment(\.tourHeld) private var tourHeld
 
     var body: some View {
         TabView(selection: $selection) {
@@ -38,7 +39,7 @@ struct MainTabView: View {
             }
         }
         .modifier(StatusStrip(client: client, tab: selection))
-        .overlay { if !tourSeen { tour } }
+        .overlay { if !tourSeen && !tourHeld { tour } }
         .haptic(tourHaptic)
         // The tour starts on Today, and each step opens its tab.
         .onChange(of: tourSeen, initial: true) { _, seen in

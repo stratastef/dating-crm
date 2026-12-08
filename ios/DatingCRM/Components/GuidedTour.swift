@@ -3,6 +3,12 @@ import SwiftUI
 /// The guided tour: a card above the tab bar that walks a first-time user through the five tabs, switching to each one
 /// as it goes. It shows once on this phone after sign-in (after setup for a new account); Skip ends it at any step,
 /// and You > Replay the tour shows it again. `MainTabView` hosts it.
+extension EnvironmentValues {
+    /// True while something covers the app at launch or sign-in (the splash), so the guided tour waits for it to
+    /// close instead of starting underneath. `DatingCRMApp` sets it.
+    @Entry var tourHeld = false
+}
+
 enum GuidedTour {
     struct Step: Equatable {
         let tab: MainTabView.AppTab

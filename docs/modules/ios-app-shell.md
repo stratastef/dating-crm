@@ -107,7 +107,7 @@ Besides the Debug sign-in (`DCRM_SERVER`, `DCRM_TOKEN`) and `DCRM_TAB`, `DCRM_OP
 
 ## Guided tour
 
-`MainTabView` shows the guided tour once on each phone, the first time the tabs appear after sign-in (after setup, for a new account), behind the splash's fade. A light scrim keeps taps off the app; above the tab bar sits `GuidedTourCard` on Liquid Glass: the tab's symbol, its name, one or two sentences in New York, step dots, and Skip, Back and Next (Done on the last step). Swiping the card moves through the steps too. Six steps (`GuidedTour.steps`): a welcome, then Today, Review, Pipeline, Swipe and You, each switching to its tab so the user sees the real screen behind the card. Skip or Done ends it on Today.
+`MainTabView` shows the guided tour once on each phone, the first time the tabs appear after sign-in (after setup, for a new account), once whatever covers the app at launch or sign-in has closed: `DatingCRMApp` sets `\.tourHeld` while the splash shows. A light scrim keeps taps off the app; above the tab bar sits `GuidedTourCard` on Liquid Glass: the tab's symbol, its name, one or two sentences in New York, step dots, and Skip, Back and Next (Done on the last step). Swiping the card moves through the steps too. Six steps (`GuidedTour.steps`): a welcome, then Today, Review, Pipeline, Swipe and You, each switching to its tab so the user sees the real screen behind the card. Skip or Done ends it on Today.
 
 - **Seen:** `@AppStorage(GuidedTour.seenKey)`, on this phone only. You > Help > Replay the tour sets it false, which starts the tour again from the welcome.
 - **Haptics:** tick on each step (moving through choices), tap on Skip, done on Done. `MainTabView` plays them, so the last one survives the card going.
