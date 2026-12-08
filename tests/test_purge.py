@@ -1,6 +1,6 @@
 from sqlalchemy import text
 
-from app import calendar
+from app import calendar, moments
 from app.audit import record_action
 from tests.test_calendar import NINE, SEVEN, connect
 from tests.test_drafts import drafted, write_profile
@@ -131,6 +131,7 @@ def test_no_row_for_a_purged_person_remains_in_any_table(app, client, llm, gcal)
         record_action(
             connection, user_id, type="message", app="tinder", target="match:quixote-771", trigger="chat autopilot"
         )
+        moments.rebuild(connection, user_id, card_id=card_id)  # what the `card_moments` job does
         calendar.hold_slot(connection, user_id, card_id, SEVEN, NINE, trigger="chat autopilot: proposed a time")
         calendar.hold_slot(connection, user_id, card_id, NINE, NINE + (NINE - SEVEN), trigger="chat autopilot")
         calendar.confirm_date(connection, user_id, card_id, trigger="match agreed", start=SEVEN)

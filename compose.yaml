@@ -27,6 +27,7 @@ x-app: &app
     JEV_TOOL: ${JEV_TOOL:-}
     JEV_MODEL: ${JEV_MODEL:-}
     JEV_PROVIDER: ${JEV_PROVIDER:-} # llm: the checks ask the default model, for demos (docs/modules/jev-checks.md)
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-} # embeddings for moments (docs/modules/moments.md); a paid-tier key for real chats
     USER_TIMEZONE: ${USER_TIMEZONE:-}
     PHOTOS_DIR: /data/photos
   volumes:
@@ -37,7 +38,7 @@ x-app: &app
 
 services:
   db:
-    image: postgres:17
+    image: pgvector/pgvector:pg17 # Postgres 17 with the pgvector extension (moments, app/moments.py)
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app # local development only

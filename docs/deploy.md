@@ -71,10 +71,16 @@ The VPS also runs the `vmte` project (`/opt/vmte`, deployed by another developer
   JEV_API_KEY=
   JEV_TOOL=
   JEV_MODEL=
+  # Embeddings for moments (docs/modules/moments.md). Use a paid-tier key: free-tier input may be read by Google's reviewers.
+  GEMINI_API_KEY=
   USER_TIMEZONE=
   ```
 
   Any other variable in `compose.yaml` can be added the same way. A variable reaches the containers only if `compose.yaml` passes it through.
+
+## Postgres with pgvector
+
+The `db` service runs `pgvector/pgvector:pg17`: Postgres 17 with the pgvector extension, which moments need (migration `t74_moments` runs `CREATE EXTENSION vector`). It reads the same data directory as `postgres:17`, so the first deploy after the switch recreates the container on the existing `pgdata` volume and keeps every row. Take a backup before that deploy all the same.
 
 ## On the VPS
 

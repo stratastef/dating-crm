@@ -16,8 +16,8 @@ def read(name: str, *lines: tuple[str, str], app: str = "whatsapp") -> str:
     return json.dumps({"app": app, "name": name, "messages": [{"sender": s, "body": b} for s, b in lines]})
 
 
-def label(outcome: str | None, evidence: str = "", persona: str = "") -> str:
-    return json.dumps({"outcome": outcome, "outcome_evidence": evidence, "persona": persona})
+def label(outcome: str | None, evidence: str = "", persona: str = "", lesson: str = "") -> str:
+    return json.dumps({"outcome": outcome, "outcome_evidence": evidence, "persona": persona, "lesson": lesson})
 
 
 ANA = read(
@@ -30,7 +30,7 @@ ANA = read(
 
 
 def import_ana(client, llm, outcome: str = "date", persona: str = "witty"):
-    llm.replies = [ANA, label(outcome, "deal! see you thursday", persona)]
+    llm.replies = [ANA, label(outcome, "deal! see you thursday", persona, "a quick either-or question, then a plan")]
     return client.post("/past-chats/text", json={"text": WHATSAPP, "my_name": "Stefan"})
 
 
@@ -122,7 +122,7 @@ def test_persona_notes_are_learned_and_steer_drafts(app, client, llm):
     import_ana(client, llm)
     llm.replies = [
         read("Bo", ("me", "so what do you do for work? and what do you do for fun? and where do you live?")),
-        label("fizzled", "no reply", "sincere"),
+        label("fizzled", "no reply", "sincere", "three questions in one message"),
     ]
     client.post("/past-chats/text", json={"text": "..."})
     llm.reply = json.dumps(
@@ -130,9 +130,11 @@ def test_persona_notes_are_learned_and_steer_drafts(app, client, llm):
     )
     run_jobs(app)
 
-    notes_prompt = next(prompt for prompt in reversed(llm.prompts) if "<worked>" in prompt)
-    assert '<chat outcome="date" persona="witty">' in notes_prompt
-    assert '<chat outcome="fizzled" persona="sincere">' in notes_prompt
+    notes_prompt = next(prompt for prompt in reversed(llm.prompts) if "<lessons>" in prompt)
+    assert '<lesson kind="worked" persona="witty">a quick either-or question, then a plan</lesson>' in notes_prompt
+    assert '<lesson kind="fizzled" persona="sincere">three questions in one message</lesson>' in notes_prompt
+    assert '<example outcome="date" persona="witty">' in notes_prompt  # whole chats only from ones that worked
+    assert '<example outcome="fizzled"' not in notes_prompt
     card_id = client.post("/cards", json={"app": "tinder", "name": "Sam"}).json()["id"]
     llm.reply = drafted("hi")
     client.post(f"/cards/{card_id}/drafts")

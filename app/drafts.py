@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import Connection, Row, text
 
-from app import calendar, jev, llm, match_style, personas, timing, vault
+from app import calendar, jev, llm, match_style, moments, personas, timing, vault
 from app.auth import CurrentUser, Db
 from app.card_lookup import chat_lines, conversation, find_card, unanswered
 from app.preferences import current_preferences
@@ -88,7 +88,8 @@ class Edit(BaseModel):
 
 _SYSTEM = (
     "You write one dating-app message for one person to send, in their own voice. Write it the way the style"
-    " profile describes and the example chats show; those chats are this person's own and led to dates. For an"
+    " profile describes and the examples show; they are this person's own, from chats that went well. An"
+    " example moment is what the other person said and how this person replied (`this person replied`). For an"
     " opener, start the conversation from what is known about the match. For a reply, answer the last message"
     " of the conversation. The match read is what is inferred about the match; its `tone` line, if any, is a"
     " hint for picking the persona. The match style is measured from the match's own messages: keep the person's"
@@ -147,6 +148,31 @@ def _written(reply: str) -> DraftReply:
     return written
 
 
+def _examples(db: Connection, user_id: int, card_id: int, messages: list, notes: str, persona: str | None) -> list[str]:
+    """The prompt's examples: the past moments most like this one (`app/moments.py`), or, while there are none
+    to search (no embeddings yet), whole past chats that led to a date (`similar_chats()`)."""
+    query = moments.query_for([(m.sender, m.body) for m in messages], notes)
+    found = moments.similar(db, user_id, card_id, query, persona)
+    if found:
+        return [
+            "<example_moments>",
+            *(
+                f'<moment outcome="{moment.outcome}" persona="{moment.persona or "unknown"}">\n'
+                f"{moment.context or '(an opener)'}\nthis person replied: {moment.reply}\n</moment>"
+                for moment in found
+            ),
+            "</example_moments>",
+        ]
+    return [
+        "<example_chats>",
+        *(
+            "\n".join(["<chat>", *chat_lines((line["sender"], line["body"]) for line in chat.messages), "</chat>"])
+            for chat in similar_chats(db, user_id, card_id, persona=persona)
+        ),
+        "</example_chats>",
+    ]
+
+
 class CannotDraft(Exception):
     """`draft_for()` wrote no draft. `status` is the HTTP status a route answers with; a job just catches it."""
 
@@ -199,6 +225,7 @@ def draft_for(db: Connection, user_id: int, card_id: int, rule: str = "", offer:
     kind = "reply" if messages else "opener"
     style = match_style.measure(body for sender, body in messages if sender == "them")
     current_persona = personas.current(db, user_id, card_id)
+    persona = current_persona.persona if current_persona else None
     learned = personas.notes(db, user_id)
     wants = current_preferences(db, user_id)
     now = datetime.now(UTC)
@@ -209,12 +236,7 @@ def draft_for(db: Connection, user_id: int, card_id: int, rule: str = "", offer:
             f"<style_profile>\n{profile}\n</style_profile>",
             f"<what_i_want>\nwishes: {wants.wishes}\nmust-haves: {'; '.join(wants.must_haves)}"
             f"\ndealbreakers: {'; '.join(wants.dealbreakers)}\n</what_i_want>",
-            "<example_chats>",
-            *(
-                "\n".join(["<chat>", *chat_lines((line["sender"], line["body"]) for line in chat.messages), "</chat>"])
-                for chat in similar_chats(db, user_id, card_id, persona=current_persona.persona if current_persona else None)
-            ),
-            "</example_chats>",
+            *_examples(db, user_id, card_id, messages, card.notes, persona),
             f"<match>\napp: {card.app}\nname: {card.name}\nnotes: {card.notes}\n</match>",
             "<match_read>",
             *read_lines(db, user_id, card_id),

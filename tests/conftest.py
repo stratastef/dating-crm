@@ -209,6 +209,49 @@ def jev(monkeypatch):
     return stub
 
 
+class StubEmbeddings:
+    """Stands in for `app.embeddings._post`, the one function that calls Google for embeddings.
+
+    A text's vector is its words hashed into the dimensions, so texts that share words are near. `on()` sets
+    a fake `GEMINI_API_KEY` so `embed()` calls the stub; without it `embed()` returns None, as in production
+    with no key. `texts` records what was embedded.
+    """
+
+    def __init__(self, monkeypatch):
+        self.monkeypatch = monkeypatch
+        self.texts: list[str] = []
+        self.fail = False
+
+    def on(self) -> None:
+        self.monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    def __call__(self, api_key: str, texts: list[str], task: str) -> list[list[float]]:
+        import httpx
+
+        from app.embeddings import DIMENSIONS
+
+        if self.fail:
+            raise httpx.ConnectError("down")
+        self.texts += texts
+        vectors = []
+        for each in texts:
+            vector = [0.0] * DIMENSIONS
+            for word in re.findall(r"[a-z']+", each.lower()):
+                vector[hash(word) % DIMENSIONS] += 1.0
+            vector[0] += 0.01  # never all zeros
+            vectors.append(vector)
+        return vectors
+
+
+@pytest.fixture(autouse=True)
+def embeddings(monkeypatch):
+    """Every test gets the stub, so no test can call Google. Call `embeddings.on()` to have embeddings."""
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    stub = StubEmbeddings(monkeypatch)
+    monkeypatch.setattr("app.embeddings._post", stub)
+    return stub
+
+
 class StubSms:
     """Stands in for `app.sms.send`, the one function that texts a phone. `sent` records each `(phone, body)`."""
 
