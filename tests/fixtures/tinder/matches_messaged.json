@@ -32,10 +32,37 @@
         "person": {
           "_id": "5f00000000000000000000c3",
           "name": "Cleo",
-          "bio": "",
+          "bio": "Bouldering, pad see ew, bad puns.",
           "birth_date": "1995-01-01T00:00:00.000Z",
           "gender": 1,
-          "photos": []
+          "photos": [
+            {
+              "id": "p-c3-1",
+              "url": "https://images-ssl.gotinder.com/5f00000000000000000000c3/p-c3-1.jpg"
+            },
+            {
+              "id": "p-c3-2",
+              "url": "https://images-ssl.gotinder.com/5f00000000000000000000c3/p-c3-2.jpg"
+            }
+          ],
+          "jobs": [
+            {
+              "title": {
+                "name": "Product designer"
+              },
+              "company": {
+                "name": "Acme"
+              }
+            }
+          ],
+          "schools": [
+            {
+              "name": "Pratt Institute"
+            }
+          ],
+          "city": {
+            "name": "Brooklyn"
+          }
         }
       }
     ]

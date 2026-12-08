@@ -57,7 +57,7 @@ Type: SF Pro text styles. New York (`.fontDesign(.serif)`) only for explanations
 
 Both follow `docs/brand/motion-and-haptics.md`.
 
-- **Splash.** `DatingCRMApp` lays `Splash` over the app on a cold launch: its state lives as long as the process, so a resume never shows it. The generated launch screen stays blank. The ring draws, the dot lands, the wordmark rises (New York stands in for Newsreader, which the app does not bundle). It fades out once the dot has landed (920 ms) and Today's first load is over (`\.todayLoaded`), at 1.2 s at the latest, at once when there is no Today to wait for (sign-in, setup). With motion reduced: the finished mark and one 300 ms fade. No haptic.
+- **Splash.** `DatingCRMApp` lays `Splash` over the app on a cold launch: its state lives as long as the process, so a resume never shows it. The generated launch screen stays blank. The ring draws, the dot lands, the wordmark rises (New York stands in for Newsreader, which the app does not bundle). It fades out once the whole animation has played (the wordmark is up at 1080 ms) and the finished mark has held 600 ms, and Today's first load is over (`\.todayLoaded`), at 1.68 s at the latest. With no Today to wait for (sign-in, setup) it goes as soon as the animation has played. The clock and the animation start when the app is active, not when the view first appears, since on a cold launch iOS can still be showing the launch screen then. The fade out takes 450 ms: the splash fades itself, and `DatingCRMApp` removes it once it is invisible (an animation around the app-level state was lost, so it vanished in one frame). With motion reduced (Reduce Motion or Low Power Mode): the finished mark holds for 600 ms, then one 300 ms fade. Haptic: the hour (`HourRing`) starts 290 ms in, so its full tap lands with the dot at 740 ms; with motion reduced, one soft tap.
 - **Haptics.** `.sensoryFeedback` on the view that changes, played on the tap, not on the server's answer. Sign-in's done and fail follow the server. Done plays at the app root: sign-in is gone by then.
 
 | Moment | Haptic | Where |
@@ -75,7 +75,7 @@ Both follow `docs/brand/motion-and-haptics.md`.
 | Approve a paid item | thud | Review, Swipe's Super Like |
 | The strip starts to say the AI budget is reached or a connector signed out | fail | `StatusStrip`, not on the first load |
 
-Silent: the splash, scrolling, navigation, tab switches, the Pipeline's rows moving and anything autopilot does in the background. The Simulator plays no haptics, so each row is a manual check on an iPhone.
+Silent: scrolling, navigation, tab switches, the Pipeline's rows moving and anything autopilot does in the background. The Simulator plays no haptics, so each row is a manual check on an iPhone.
 
 ## Screens
 
