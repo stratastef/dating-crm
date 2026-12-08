@@ -113,6 +113,7 @@ def test_no_row_for_a_purged_person_remains_in_any_table(app, client, llm, gcal)
     client.post(f"/cards/{card_id}/messages", json={"sender": "me", "body": "hi quixote"})
     client.post(f"/cards/{card_id}/photos", json={"url": "https://example.com/quixote.jpg"})
     read(client, llm, card_id, [inference("interests", "quixote: climbing")])
+    assert client.post("/past-chats/from-cards", json={"card_ids": [card_id]}).status_code == 201
     llm.reply = drafted("quixote, saturday?", persona="playful", persona_reason="quixote jokes back")
     assert client.post(f"/cards/{card_id}/drafts").status_code == 201
     connect(client, app)

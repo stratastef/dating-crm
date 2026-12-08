@@ -65,6 +65,7 @@ class PastChat(BaseModel):
     outcome_evidence: str  # the line the outcome rests on
     outcome_by: Literal["engine", "user"] | None  # `engine`: Claude's guess, for the user to confirm
     persona: str | None  # the approach the user took in it
+    card_id: int | None  # the card it was copied from (`POST /past-chats/from-cards`); null for a pasted chat
     messages: int
 
 
@@ -82,6 +83,12 @@ class TextImport(BaseModel):
     app: str = ""  # where the chat was: tinder, hinge, whatsapp; read from the text when empty
     name: str = ""  # the other person's first name; read from the text when empty
     my_name: str = ""  # the user's name as the export shows it, to tell their messages apart
+
+
+class FromCards(BaseModel):
+    card_ids: list[int] = []  # these cards
+    all: bool = False  # or every card with messages, of `app` when given
+    app: str = ""
 
 
 class OutcomeChoice(BaseModel):
@@ -127,7 +134,7 @@ def _json[M: BaseModel](reply: str, model: type[M]) -> M | None:
 def _columns(alias: str = "c") -> str:
     return (
         f"{alias}.id, {alias}.app, {alias}.name, {alias}.outcome, {alias}.outcome_evidence, {alias}.outcome_by,"
-        f" {alias}.persona, (SELECT count(*) FROM past_messages m WHERE m.past_chat_id = {alias}.id"
+        f" {alias}.persona, {alias}.card_id, (SELECT count(*) FROM past_messages m WHERE m.past_chat_id = {alias}.id"
         f" AND m.user_id = {alias}.user_id) AS messages"
     )
 
@@ -264,6 +271,69 @@ def import_screenshot(
     _label(db, user.id, chat_id)
     _learn(db, user.id)
     return _one(db, user.id, chat_id)
+
+
+@router.post("/past-chats/from-cards", response_model=list[PastChat], status_code=201)
+def import_cards(body: FromCards, user: CurrentUser, db: Db):
+    """Copy chats a connector already synced (or any card's chat) into past chats, so they are labelled and
+    learned from like an imported chat. A card copied before is copied again, not twice. Each chat is
+    labelled by a `label_past_chat` job, so `outcome` is null in the answer and arrives on `GET /past-chats`."""
+    if not body.all and not body.card_ids:
+        raise HTTPException(status_code=422, detail="name card_ids, or all")
+    cards = db.execute(
+        text(
+            """
+            SELECT c.id, c.app, c.name FROM cards c
+            WHERE c.user_id = :user_id AND (c.id = ANY(:ids) OR (:all AND (:app = '' OR c.app = :app)))
+              AND EXISTS (SELECT 1 FROM messages m WHERE m.card_id = c.id AND m.user_id = c.user_id)
+            ORDER BY c.id
+            """
+        ),
+        {"user_id": user.id, "ids": body.card_ids, "all": body.all, "app": body.app.strip().lower()},
+    ).all()
+    chat_ids = []
+    for card in cards:
+        chat_id = db.execute(
+            text(
+                """
+                INSERT INTO past_chats (user_id, app, name, card_id) VALUES (:user_id, :app, :name, :card_id)
+                ON CONFLICT (card_id) DO UPDATE SET name = EXCLUDED.name RETURNING id
+                """
+            ),
+            {"user_id": user.id, "app": card.app, "name": card.name, "card_id": card.id},
+        ).scalar_one()
+        db.execute(
+            text("DELETE FROM past_messages WHERE past_chat_id = :id AND user_id = :user_id"),
+            {"id": chat_id, "user_id": user.id},
+        )
+        db.execute(
+            text(
+                """
+                INSERT INTO past_messages (user_id, past_chat_id, sender, body, position)
+                SELECT user_id, :chat_id, sender, body, (row_number() OVER (ORDER BY sent_at, id)) - 1
+                FROM messages WHERE card_id = :card_id AND user_id = :user_id
+                """
+            ),
+            {"chat_id": chat_id, "card_id": card.id, "user_id": user.id},
+        )
+        moments.rebuild(db, user.id, past_chat_id=chat_id)
+        enqueue(db, user.id, "label_past_chat", {"past_chat_id": chat_id})
+        chat_ids.append(chat_id)
+    if chat_ids:
+        _learn(db, user.id)
+    return [_one(db, user.id, chat_id) for chat_id in chat_ids]
+
+
+@handler("label_past_chat")
+def label_job(db: Connection, user_id: int, payload: dict) -> None:
+    """Label one past chat (`_label()`), then learn from it again."""
+    exists = db.execute(
+        text("SELECT 1 FROM past_chats WHERE id = :id AND user_id = :user_id"),
+        {"id": payload["past_chat_id"], "user_id": user_id},
+    ).first()
+    if exists:  # it may have been deleted since
+        _label(db, user_id, payload["past_chat_id"])
+        _learn(db, user_id)
 
 
 @router.get("/past-chats", response_model=list[PastChat])

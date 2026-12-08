@@ -33,9 +33,9 @@ def upgrade() -> None:
         sa.UniqueConstraint("past_chat_id", "position"),
         sa.UniqueConstraint("card_id", "position"),
     )
-    # 768 dimensions: `embeddings.DIMENSIONS`. Search is exact over one user's moments (by the `user_id` index).
+    # 384 dimensions: `embeddings.DIMENSIONS`. Search is exact over one user's moments (by the `user_id` index).
     # shortcut: no ANN index. Add HNSW with `hnsw.iterative_scan` if one user passes about 100,000 moments.
-    op.execute("ALTER TABLE moments ADD COLUMN embedding vector(768)")
+    op.execute("ALTER TABLE moments ADD COLUMN embedding vector(384)")
     op.add_column("past_chats", sa.Column("lesson", sa.Text, nullable=False, server_default=""))
 
 

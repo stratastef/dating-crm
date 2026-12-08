@@ -175,7 +175,10 @@ def similar(
             LEFT JOIN cards c ON c.id = m.card_id AND c.user_id = m.user_id
             LEFT JOIN card_personas cp ON cp.card_id = m.card_id AND cp.user_id = m.user_id
             WHERE m.user_id = :user_id AND m.embedding IS NOT NULL AND m.card_id IS DISTINCT FROM :card_id
+              AND p.card_id IS DISTINCT FROM :card_id
               AND (p.outcome IN ('date', 'number') OR c.led_to_date)
+              -- a card copied into a past chat counts once, as the past chat
+              AND NOT EXISTS (SELECT 1 FROM past_chats copy WHERE copy.card_id = m.card_id AND copy.user_id = m.user_id)
             ORDER BY m.embedding <=> CAST(:query AS vector)
             LIMIT :candidates
             """

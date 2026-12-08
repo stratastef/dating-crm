@@ -106,13 +106,14 @@ def similar_chats(db: Connection, user_id: int, card_id: int, limit: int = 3, pe
                 FROM cards c JOIN messages m ON m.card_id = c.id
                 LEFT JOIN card_personas cp ON cp.card_id = c.id AND cp.user_id = c.user_id
                 WHERE c.user_id = :user_id AND c.led_to_date AND c.id <> :card_id
+                  AND NOT EXISTS (SELECT 1 FROM past_chats copy WHERE copy.card_id = c.id AND copy.user_id = c.user_id)
                 GROUP BY c.id, cp.persona
                 UNION ALL
                 SELECT NULL, p.id, NULL, p.persona,
                        string_agg(pm.body, E'\n' ORDER BY pm.position),
                        json_agg(json_build_object('sender', pm.sender, 'body', pm.body) ORDER BY pm.position)
                 FROM past_chats p JOIN past_messages pm ON pm.past_chat_id = p.id AND pm.user_id = p.user_id
-                WHERE p.user_id = :user_id AND p.outcome IN ('date', 'number')
+                WHERE p.user_id = :user_id AND p.outcome IN ('date', 'number') AND p.card_id IS DISTINCT FROM :card_id
                 GROUP BY p.id
             )
             SELECT card_id, past_chat_id, date_rating, persona, messages,

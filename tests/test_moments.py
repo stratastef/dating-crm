@@ -115,22 +115,17 @@ def test_a_live_chat_that_led_to_a_date_becomes_moments_to_learn_from(app, clien
     assert own == []  # never the card's own moments
 
 
-def test_embeddings_are_paid_from_the_ai_budget_and_stop_at_the_cap(app, client, llm, embeddings):
+def test_embeddings_cost_nothing_from_the_ai_budget(app, client, llm, embeddings):
     embeddings.on()
     import_chat(client, llm, "Ana", [("them", "museum or gallery?"), ("me", "museum")], "date")
     run_jobs(app)
+
+    assert embeddings.texts
     with app.state.engine.begin() as db:
-        assert db.execute(text("SELECT count(*) FROM llm_calls WHERE purpose = 'embed'")).scalar_one() == 1
-
-    import_chat(client, llm, "Bo", [("them", "hi"), ("me", "hey")], "date")
-    client.put("/budget", json={"cap_usd": 0})
-    before = len(embeddings.texts)
-    run_jobs(app)
-
-    assert len(embeddings.texts) == before
+        assert db.execute(text("SELECT count(*) FROM llm_calls WHERE purpose = 'embed'")).scalar_one() == 0
 
 
-def test_an_unreachable_embedding_service_stores_nothing_and_breaks_nothing(app, client, llm, embeddings):
+def test_a_failing_embedding_model_stores_nothing_and_breaks_nothing(app, client, llm, embeddings):
     embeddings.on()
     embeddings.fail = True
     write_profile(app, client, llm, "Short.")

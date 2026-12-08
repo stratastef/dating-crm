@@ -1,82 +1,56 @@
-"""Embeddings: text to vectors for search by meaning, through Gemini's embedding model.
+"""Embeddings: text to vectors for search by meaning, with a small open model run on this server.
 
-`embed()` is the one way to embed text. It uses `GEMINI_API_KEY`, the key the Jev checks use, and records
-its cost against the user's AI budget like any paid model. Without a key, at the budget cap or when Google
-cannot be reached it returns None: callers go on without search by meaning, and nothing breaks.
+`embed()` is the one way to embed text. The model (`MODEL`, through `fastembed` on ONNX Runtime) runs inside
+the API and the worker, so no chat leaves the server and nothing is paid per call (the owner's choice,
+2026-12-07). The Docker image downloads it at build time; `FASTEMBED_CACHE_PATH` says where. It is loaded
+on first use and kept. When it cannot be loaded or fails, `embed()` returns None: callers go on without
+search by meaning, and nothing breaks.
 """
 
 import logging
-import math
-import os
-from decimal import Decimal
+from functools import cache
 
-import httpx
 from sqlalchemy import Connection
-
-from app import llm
 
 log = logging.getLogger(__name__)
 
-MODEL = "gemini-embedding-001"
-DIMENSIONS = 768  # the `moments.embedding` column's size
-URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:batchEmbedContents"
-BATCH = 100  # texts per request
-# USD per million input tokens, copied by hand from Google's price list: confirm it there.
-PRICE_PER_MILLION = Decimal("0.15")
-MAX_CHARS = 8000  # a text is cut to this before it is sent
-
-transport: httpx.BaseTransport | None = None  # tests put a stub here; None is the real network
+# 384 dimensions, English, about 70 MB quantized. The Dockerfile downloads the same name: change both together,
+# and the `moments.embedding` column's size with a migration that clears the stored embeddings.
+MODEL = "BAAI/bge-small-en-v1.5"
+DIMENSIONS = 384
+MAX_CHARS = 2000  # a text is cut to this before it is embedded; the model reads 512 tokens at most
+BATCH = 64
 
 
-def _post(api_key: str, texts: list[str], task: str) -> list[list[float]]:
-    """One request to Google: the vectors of `texts`, in order. Raises on any failure."""
-    body = {
-        "requests": [
-            {
-                "model": f"models/{MODEL}",
-                "content": {"parts": [{"text": text}]},
-                "taskType": task,
-                "outputDimensionality": DIMENSIONS,
-            }
-            for text in texts
-        ]
-    }
-    with httpx.Client(transport=transport, timeout=30) as client:
-        response = client.post(URL, json=body, headers={"x-goog-api-key": api_key})
-        response.raise_for_status()
-        vectors = [item["values"] for item in response.json()["embeddings"]]
-    if len(vectors) != len(texts) or any(len(vector) != DIMENSIONS for vector in vectors):
-        raise ValueError("the embeddings do not match the texts")
-    return vectors
+@cache
+def _model():
+    from fastembed import TextEmbedding  # imported here: loading ONNX Runtime is slow, and tests never need it
+
+    return TextEmbedding(MODEL)
 
 
-def _unit(vector: list[float]) -> list[float]:
-    # A shortened Gemini embedding is not normalised; cosine search wants it to be.
-    norm = math.sqrt(sum(value * value for value in vector)) or 1.0
-    return [value / norm for value in vector]
+def _vectors(texts: list[str]) -> list[list[float]]:
+    """The model's vectors of `texts`, in order (fastembed normalises them). Tests replace this function."""
+    return [vector.tolist() for vector in _model().embed(texts, batch_size=BATCH)]
 
 
-def embed(db: Connection, user_id: int, texts: list[str], task: str = "SEMANTIC_SIMILARITY") -> list[list[float]] | None:
-    """The unit vectors of `texts`, in order, or None when they cannot be had (no key, budget cap, an error)."""
-    api_key = os.environ.get("GEMINI_API_KEY")
+def embed(db: Connection, user_id: int, texts: list[str]) -> list[list[float]] | None:
+    """The unit vectors of `texts`, in order, or None when the model cannot be loaded or fails.
+
+    `db` and `user_id` are unused today; they keep the signature of a paid provider, which would record its
+    cost against the user's AI budget here.
+    """
     if not texts:
         return []
-    if not api_key or llm.budget_reached(db, user_id):
-        return None
-    cut = [text[:MAX_CHARS] or " " for text in texts]
-    vectors: list[list[float]] = []
     try:
-        for start in range(0, len(cut), BATCH):
-            vectors += _post(api_key, cut[start : start + BATCH], task)
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        vectors = _vectors([text[:MAX_CHARS] or " " for text in texts])
+    except Exception as error:  # any model failure means "no embeddings", never a failed draft
         log.warning("embeddings unavailable: %r", error)
         return None
-    finally:
-        # Google does not return a token count for embeddings: about 4 characters a token.
-        tokens = sum(len(text) for text in cut[: len(vectors)]) // 4
-        if tokens:
-            llm.record(db, user_id, "embed", MODEL, PRICE_PER_MILLION * tokens / 1_000_000, input_tokens=tokens)
-    return [_unit(vector) for vector in vectors]
+    if len(vectors) != len(texts) or any(len(vector) != DIMENSIONS for vector in vectors):
+        log.warning("embeddings unavailable: the model returned vectors of the wrong shape")
+        return None
+    return vectors
 
 
 def literal(vector: list[float]) -> str:

@@ -27,6 +27,8 @@ def upgrade() -> None:
         sa.Column("outcome_evidence", sa.Text, nullable=False, server_default=""),
         sa.Column("outcome_by", sa.Text),  # `engine` (Claude's guess) or `user` (confirmed or changed)
         sa.Column("persona", sa.Text),  # the approach the user took in it, one of `personas.PERSONAS`
+        # The card it was copied from, for a chat imported from a connected dating app; deleted with the card.
+        sa.Column("card_id", sa.BigInteger, sa.ForeignKey("cards.id", ondelete="CASCADE"), unique=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.CheckConstraint("outcome IN ('date', 'number', 'fizzled', 'unmatched')", name="past_chats_outcome"),
         sa.CheckConstraint("outcome_by IN ('engine', 'user')", name="past_chats_outcome_by"),

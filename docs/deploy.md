@@ -71,8 +71,6 @@ The VPS also runs the `vmte` project (`/opt/vmte`, deployed by another developer
   JEV_API_KEY=
   JEV_TOOL=
   JEV_MODEL=
-  # Embeddings for moments (docs/modules/moments.md). Use a paid-tier key: free-tier input may be read by Google's reviewers.
-  GEMINI_API_KEY=
   USER_TIMEZONE=
   ```
 
