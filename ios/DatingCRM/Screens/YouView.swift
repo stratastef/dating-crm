@@ -51,7 +51,7 @@ struct YouView: View {
             }
             Section {
                 Button("Sign out") { confirmsSignOut = true }
-                    .confirmationDialog("Sign out of Dating CRM?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
+                    .confirmationDialog("Sign out of Goodhour?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
                         Button("Sign out", role: .destructive) { Task { await attemptSignOut() } }
                     } message: {
                         Text("This phone stops getting your notifications. Your other devices stay signed in.")
