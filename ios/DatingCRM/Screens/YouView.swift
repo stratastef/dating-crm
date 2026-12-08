@@ -10,6 +10,7 @@ struct YouView: View {
     @State private var signOutError: String?
     // Until it loads, or if it fails, the row reads "Dashboard"; the Dashboard screen shows the error.
     @State private var dashboard: Dashboard?
+    @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
 
     // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`).
     @State private var opened = ProcessInfo.processInfo.environment["DCRM_OPEN"]
@@ -40,6 +41,12 @@ struct YouView: View {
                 NavigationLink("Find and purge") { PurgeView(client: client) }
             } header: {
                 Text("Settings").foregroundStyle(Color.primary)
+            }
+            Section {
+                // `MainTabView` shows the tour again, from Today.
+                Button("Replay the tour") { tourSeen = false }
+            } header: {
+                Text("Help").foregroundStyle(Color.primary)
             }
             Section {
                 Button("Sign out") { confirmsSignOut = true }

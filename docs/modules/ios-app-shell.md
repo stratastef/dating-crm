@@ -8,7 +8,7 @@ The signed-in app is `MainTabView` (`ios/DatingCRM/Screens/MainTabView.swift`): 
 | Review | `QueueView`: the review queue as faces in glass (see "Review queue", On the phone). The tab's badge is the review count from Today's last load. |
 | Pipeline | `PipelineView`: `GET /pipeline` grouped by who acts next (see "Pipeline", On the phone). A tapped push switches to this tab and opens the card. Search (minimized to a toolbar button) filters the loaded cards by name and opens every group; the plus button opens `NewCardSheet` to add a card by hand. |
 | Swipe | `SwipeView`: the Off state, one at a time or the list, as the Swipe layout says (see "Swipe copilot", On the phone) |
-| You | `YouView`: the Dashboard headline (`DashboardHeadline`, links to `DashboardView`), Autopilot (`AutopilotView`), Preferences, Swipe layout (`SwipeLayoutSection`), Connected apps (`ConnectedAppsView`), Calendar (`CalendarView`), Profile (Photos, Bios and prompts, Voice), Settings (Notifications `NotificationsView`, Privacy `PrivacyView`, Activity log `ActivityLogView`, Find and purge `PurgeView`), Sign out, which asks first. If `POST /sign-out` fails, the phone stays signed in and an `ErrorRow` under Sign out says so (tap to try again) |
+| You | `YouView`: the Dashboard headline (`DashboardHeadline`, links to `DashboardView`), Autopilot (`AutopilotView`), Preferences, Swipe layout (`SwipeLayoutSection`), Connected apps (`ConnectedAppsView`), Calendar (`CalendarView`), Profile (Photos, Bios and prompts, Voice), Settings (Notifications `NotificationsView`, Privacy `PrivacyView`, Activity log `ActivityLogView`, Find and purge `PurgeView`), Help (Replay the tour, see "Guided tour"), Sign out, which asks first. If `POST /sign-out` fails, the phone stays signed in and an `ErrorRow` under Sign out says so (tap to try again) |
 
 ## Look (ADR 0009, `docs/design/mockups/a3-combined.html`)
 
@@ -50,6 +50,7 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `.tick`, `.tap`, `.press`, `.thud`, `.done`, `.alert`, `.fail`; `Haptic` and `.haptic(_:)` | `Haptics.swift` | The haptics vocabulary as `SensoryFeedback` names (see "Splash and haptics"). Where one view plays several, set `haptic = Haptic(.press)` in the action and put `.haptic(haptic)` on a view that stays on screen. |
 | `HourRing.play()` | `HourRing.swift`, `HourRing.ahap` | The hour: the one Core Haptics pattern. Silent on hardware without haptics. |
 | `Splash(ready:finish:)` | `Splash.swift` | The animated splash. Only `DatingCRMApp` uses it. |
+| `GuidedTour`, `GuidedTourCard(index:haptic:finish:)` | `GuidedTour.swift` | The guided tour's steps and its card. Only `MainTabView` hosts it (see "Guided tour"). |
 
 Type: SF Pro text styles. New York (`.fontDesign(.serif)`) only for explanations, empty states, setup and monograms.
 
@@ -103,4 +104,13 @@ Besides the Debug sign-in (`DCRM_SERVER`, `DCRM_TOKEN`) and `DCRM_TAB`, `DCRM_OP
 - The Review badge is the system red, not the accent: `UITabBarItem.appearance().badgeColor` has no effect on the SwiftUI `TabView`. It updates when Today loads, not when Review clears an item.
 - Not verified on screen: typing, autosave, the save error under a field and Edit on Voice and Preferences (screenshots only, no taps).
 - Error text is still system red, under 4.5:1 on white, outside `ErrorRow`.
+
+## Guided tour
+
+`MainTabView` shows the guided tour once on each phone, the first time the tabs appear after sign-in (after setup, for a new account), behind the splash's fade. A light scrim keeps taps off the app; above the tab bar sits `GuidedTourCard` on Liquid Glass: the tab's symbol, its name, one or two sentences in New York, step dots, and Skip, Back and Next (Done on the last step). Swiping the card moves through the steps too. Six steps (`GuidedTour.steps`): a welcome, then Today, Review, Pipeline, Swipe and You, each switching to its tab so the user sees the real screen behind the card. Skip or Done ends it on Today.
+
+- **Seen:** `@AppStorage(GuidedTour.seenKey)`, on this phone only. You > Help > Replay the tour sets it false, which starts the tour again from the welcome.
+- **Haptics:** tick on each step (moving through choices), tap on Skip, done on Done. `MainTabView` plays them, so the last one survives the card going.
+- **Motion:** the step's text slides in from the trailing edge with a spring; with `motionReduced` it fades.
+- **Scripted checks:** with `DCRM_TOKEN` set the tour starts seen, so it never covers a screenshot; add `DCRM_TOUR=1` to show it.
 
