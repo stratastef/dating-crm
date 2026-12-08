@@ -15,4 +15,4 @@ The spec's REA commands (`inspect-web-network-capture`, `capture-browser-scenari
 
 ## Other services
 
-Jev (through treg), APNs and Google Calendar have no fixtures: tests stub one function each (`jev.ask`, `push.post`, `calendar.google`). The Jev request shape and price are unconfirmed; see `docs/modules/jev-checks.md`.
+The Gemini Decisions API (Jev checks), APNs and Google Calendar have no fixtures: tests stub one function each (`jev.ask`, `push.post`, `calendar.google`). The Decisions API request shape has not been run against the real service yet; see `docs/modules/jev-checks.md`.

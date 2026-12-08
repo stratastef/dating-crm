@@ -11,7 +11,7 @@ from test_drafts import drafted
 from test_send import CLEO, tinder, user_id, work_now  # noqa: F401  (fixtures)
 from test_send import work_after_send_time as work  # every test here runs the worker past the replies' send times
 
-from app.jev import GUARDRAIL, JevUnavailable
+from app.jev import GUARDRAIL, Decision, JevUnavailable
 from app.jobs import run_once
 from app.send import queue_send
 from app.vault import store_token
@@ -191,10 +191,10 @@ def test_a_guardrail_hit_routes_the_reply_to_the_review_queue_instead_of_sending
 
 
 def test_without_jev_the_reply_goes_to_the_review_queue(app, client, card_id, tinder, monkeypatch):  # noqa: F811
-    def guardrail_down(sentence: str, check: str) -> bool:
-        if check in GUARDRAIL:
+    def guardrail_down(questions):
+        if any(check in GUARDRAIL for _, check, *_ in questions):
             raise JevUnavailable("down")
-        return False
+        return Decision(dict.fromkeys(questions, False), 0)
 
     monkeypatch.setattr("app.jev.ask", guardrail_down)
     autonomy(client, "full_autopilot")

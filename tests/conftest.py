@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, make_url, text
 
 from app.auth import create_user
 from app.db import database_url
+from app.jev import Decision
 from app.llm import Completion
 from app.main import create_app
 
@@ -189,21 +190,34 @@ def gcal(monkeypatch):
 
 
 class StubJev:
-    """Stands in for `app.jev.ask`. Jev answers yes when the sentence contains a phrase listed for that check
-    in `yes`, for example `jev.yes["logistics"] = ["saturday"]`; otherwise no. `asked` records each call."""
+    """Stands in for `app.jev.ask`, the one function that calls the Decisions API. A question is answered yes
+    when its sentence contains a phrase listed for its check in `yes`, for example
+    `jev.yes["logistics"] = ["saturday"]`; otherwise no. `asked` records each `(sentence, check)`, `requests` each
+    call. Every question is billed `TOKENS` input tokens."""
+
+    TOKENS = 10
 
     def __init__(self):
         self.yes: dict[str, list[str]] = {}
         self.asked: list[tuple[str, str]] = []
+        self.requests: list[list[tuple[str, ...]]] = []
 
-    def __call__(self, sentence: str, check: str, subject: str = "") -> bool:
-        self.asked.append((sentence, check))
-        return any(phrase in sentence.lower() for phrase in self.yes.get(check, []))
+    def __call__(self, questions: list[tuple[str, ...]]) -> Decision:
+        unique = list(dict.fromkeys(questions))
+        if unique:
+            self.requests.append(unique)
+        answers = {}
+        for sentence, check, *_subject in unique:
+            self.asked.append((sentence, check))
+            answers[(sentence, check, *_subject)] = any(
+                phrase in sentence.lower() for phrase in self.yes.get(check, [])
+            )
+        return Decision(answers, self.TOKENS * len(unique))
 
 
 @pytest.fixture(autouse=True)
 def jev(monkeypatch):
-    """Every test gets the stub, so no test can call Jev."""
+    """Every test gets the stub, so no test can call the Decisions API."""
     stub = StubJev()
     monkeypatch.setattr("app.jev.ask", stub)
     return stub

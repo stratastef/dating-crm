@@ -125,7 +125,7 @@ Where the law requires it, such as the EU, AI involvement is disclosed to matche
 | Hot-lead triage | Every draft | Live push instead of batch queue |
 | Swipe pre-filter | Profile bio text | Dealbreaker → pass before any paid photo analysis |
 
-Jev judges one sentence at a time, without the rest of the chat. Messages it checks pass through treg, OpenRouter and Jev's provider.
+Jev judges one sentence at a time, without the rest of the chat. The checks run on Google's Gemini Decisions API, so messages it checks go to Google; real match data needs a paid-tier key, because free-tier input may be read by Google's reviewers.
 
 ### Review and spending
 
@@ -158,7 +158,7 @@ A SwiftUI app talks to a Python server on your own VPS; one push to main deploys
 | API | Python + FastAPI |  |
 | Worker | Python process running connectors and autopilot 24/7 | Jobs queued in Postgres; no extra queue service |
 | Database | Postgres | Multi-user schema |
-| AI | Claude top model, small model for pre-filters, Jev via treg | Hard monthly cap |
+| AI | Claude top model, small model for pre-filters, Jev checks via the Gemini Decisions API | Hard monthly cap |
 | Calendar | Google Calendar API first | iCloud (CalDAV) and Outlook (Microsoft Graph) later, user's choice |
 | Hosting | Your own VPS |  |
 | Deploys | Docker Compose, GitHub Actions, Caddy | CI builds images on push to main, SSHes in, runs compose; Caddy serves HTTPS |

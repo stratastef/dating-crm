@@ -97,11 +97,11 @@ def incoming(client, body: str) -> dict:
 
 
 def test_jev_checks_are_recorded_under_the_same_budget(client, jev, monkeypatch):
-    monkeypatch.setattr("app.jev.PRICE_USD", Decimal("0.25"))
+    monkeypatch.setattr("app.jev.PRICE_USD_PER_MTOK", Decimal(25_000))  # 0.25 USD for the stub's 10 tokens
 
-    incoming(client, "hey")  # one sentence, asked about by the five handover checks
+    incoming(client, "hey")  # one sentence, asked about by the five handover checks, in one request
 
-    assert len(jev.asked) == 5
+    assert len(jev.asked) == 5 and len(jev.requests) == 1
     assert client.get("/budget").json()["spend_usd"] == 1.25
 
 
