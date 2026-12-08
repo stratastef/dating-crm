@@ -8,7 +8,7 @@ import SwiftUI
 struct Splash: View {
     /// Today's first load is over, or there is no Today to wait for.
     let ready: Bool
-    /// Called, inside the fade's animation, when the splash should go. `DatingCRMApp` removes it.
+    /// Called once the splash has faded out. `DatingCRMApp` removes it.
     let finish: () -> Void
 
     @Environment(\.motionReduced) private var motionReduced
@@ -19,6 +19,9 @@ struct Splash: View {
     @State private var ring = 0.0
     @State private var dot = 0.0
     @State private var word = false
+    /// The splash fades itself out: an animation around the app's `splash = false` was lost at the scene root, so the
+    /// splash vanished in one frame (measured frame by frame in the simulator).
+    @State private var leaving = false
 
     /// The mark's 512 grid, in points.
     private static let size: CGFloat = 120
@@ -37,6 +40,7 @@ struct Splash: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Color(uiColor: .systemBackground).ignoresSafeArea() }  // paper, as on the launch screen
+        .opacity(leaving ? 0 : 1)
         .accessibilityHidden(true)
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active, shown == nil { shown = .now }
@@ -53,8 +57,9 @@ struct Splash: View {
             guard let shown else { return }
             try? await Task.sleep(for: Self.wait(ready: ready, reduced: motionReduced, elapsed: .now - shown))
             guard !Task.isCancelled else { return }
-            // 450 ms reads as a handover rather than a cut; with motion reduced, ADR 0009's 300 ms fade.
-            withAnimation(.easeInOut(duration: motionReduced ? 0.3 : 0.45)) { finish() }
+            // 450 ms reads as a handover rather than a cut; with motion reduced, ADR 0009's 300 ms fade. The app removes
+            // the splash only once it is invisible.
+            withAnimation(.easeInOut(duration: motionReduced ? 0.3 : 0.45)) { leaving = true } completion: { finish() }
         }
     }
 

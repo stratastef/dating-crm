@@ -35,10 +35,9 @@ struct DatingCRMApp: App {
                 if splash {
                     // Only the tabs open on Today, whose data the splash waits for.
                     Splash(ready: todayLoaded || session.client == nil || session.isNewAccount) {
-                        splash = false  // inside the splash's own fade
+                        splash = false  // it has already faded itself out
                     }
                     .modifier(MotionReducedReader())
-                    .transition(.opacity)
                 }
             }
             // The sign-in code accepted (or a developer sign-in), as the server answered. Sign-in itself has gone.
