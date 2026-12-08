@@ -12,7 +12,7 @@ from sqlalchemy import Connection, text
 
 from app import jev, llm
 from app.auth import CurrentUser, Db
-from app.card_lookup import chat_lines, conversation, is_video, own_card
+from app.card_lookup import chat_lines, conversation, is_video, own_card, profile_lines
 
 router = APIRouter()
 
@@ -69,7 +69,7 @@ class _Inferred(BaseModel):
 
 _SYSTEM = (
     "You read one dating-app match for the person chatting with them, so that replies fit the match. Infer"
-    " from the conversation, the notes and the match's photos, if any are attached. Reply with JSON only: a"
+    " from the match's own profile (bio, prompts, details), the conversation, the notes and the match's photos, if any are attached. Reply with JSON only: a"
     ' list of objects {"kind", "value", "evidence", "confidence", "about", "protected_trait",'
     ' "targets_insecurity"}, at most one per kind.\n'
     "Kinds: `texting_style` (how the match writes), `interests`, `values`, `photos` (setting, who is in"
@@ -149,7 +149,7 @@ def read(card_id: int, user: CurrentUser, db: Db):
 @router.post("/cards/{card_id}/read", response_model=list[Inference])
 def make_read(card_id: int, user: CurrentUser, db: Db):
     """Have Claude read the match and store the inferences, replacing the last read but keeping corrections."""
-    card = own_card(db, user.id, card_id)
+    card = own_card(db, user.id, card_id, "app, name, notes, profile")
     opted_in = _opted_in(db, user.id)
     photos = db.execute(
         text("SELECT url FROM card_photos WHERE card_id = :card_id AND user_id = :user_id ORDER BY id"),
@@ -165,6 +165,9 @@ def make_read(card_id: int, user: CurrentUser, db: Db):
     prompt = "\n".join(
         [
             f"<match>\napp: {card.app}\nname: {card.name}\nnotes: {card.notes}\n</match>",
+            "<profile>",
+            *profile_lines(card.profile),
+            "</profile>",
             "<conversation>",
             *chat_lines(conversation(db, user.id, card_id)),
             "</conversation>",

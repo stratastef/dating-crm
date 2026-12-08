@@ -11,7 +11,7 @@ from sqlalchemy import Connection, Row, text
 
 from app import calendar, jev, llm, match_style, moments, personas, timing, vault
 from app.auth import CurrentUser, Db
-from app.card_lookup import chat_lines, conversation, find_card, unanswered
+from app.card_lookup import chat_lines, conversation, find_card, profile_lines, unanswered
 from app.preferences import current_preferences
 from app.reads import read_lines
 from app.voice import queue_profile, similar_chats
@@ -91,7 +91,8 @@ _SYSTEM = (
     "You write one dating-app message for one person to send, in their own voice. Write it the way the style"
     " profile describes and the examples show; they are this person's own, from chats that went well. An"
     " example moment is what the other person said and how this person replied (`this person replied`). For an"
-    " opener, start the conversation from what is known about the match. For a reply, answer the last message"
+    " opener, start the conversation from what is known about the match, above all their profile (`match_profile`:"
+    " their bio, prompts and details as the dating app shows them). For a reply, answer the last message"
     " of the conversation. The match read is what is inferred about the match; its `tone` line, if any, is a"
     " hint for picking the persona. The match style is measured from the match's own messages: keep the person's"
     " voice, but meet the match on length, emoji and energy, and stay within the bounds it gives for your draft."
@@ -213,9 +214,10 @@ def draft_for(db: Connection, user_id: int, card_id: int, rule: str = "", offer:
     offer = offer and _asked_for_a_time(db, user_id, card_id)
     if offer:
         rule = f"{rule} {_TIME_RULE}".strip()
-    card = find_card(db, user_id, card_id)
+    card = find_card(db, user_id, card_id, "app, name, notes, profile")
     if not card:
         raise CannotDraft(404, "card not found")
+    their_profile = profile_lines(card.profile)
     profile = db.execute(
         text("SELECT profile FROM voice_profiles WHERE user_id = :user_id"), {"user_id": user_id}
     ).scalar_one_or_none()
@@ -237,8 +239,11 @@ def draft_for(db: Connection, user_id: int, card_id: int, rule: str = "", offer:
             f"<style_profile>\n{profile}\n</style_profile>",
             f"<what_i_want>\nwishes: {wants.wishes}\nmust-haves: {'; '.join(wants.must_haves)}"
             f"\ndealbreakers: {'; '.join(wants.dealbreakers)}\n</what_i_want>",
-            *_examples(db, user_id, card_id, messages, card.notes, persona),
+            *_examples(db, user_id, card_id, messages, "\n".join([card.notes, *their_profile]).strip(), persona),
             f"<match>\napp: {card.app}\nname: {card.name}\nnotes: {card.notes}\n</match>",
+            "<match_profile>",
+            *their_profile,
+            "</match_profile>",
             "<match_read>",
             *read_lines(db, user_id, card_id),
             "</match_read>",

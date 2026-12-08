@@ -1,3 +1,5 @@
+import json
+
 from tests.test_drafts import drafted, write_profile
 
 
@@ -136,3 +138,49 @@ def test_an_unsure_pick_does_not_suggest_against_the_users_choice(app, client, l
     client.post(f"/cards/{card_id}/drafts")
 
     assert client.get(f"/cards/{card_id}/persona").json()["suggested"] is None
+
+
+def give_profile(app, card_id: int) -> None:
+    from sqlalchemy import text
+
+    profile = {
+        "bio": "Bouldering, bad puns, worse karaoke",
+        "age": 29,
+        "job": "Designer",
+        "city": None,
+        "facts": ["Dog person"],
+        "prompts": [{"question": "A perfect first date", "answer": "Tacos, then a walk with no destination"}],
+    }
+    with app.state.engine.begin() as db:
+        db.execute(
+            text("UPDATE cards SET profile = CAST(:profile AS jsonb) WHERE id = :id"),
+            {"profile": json.dumps(profile), "id": card_id},
+        )
+
+
+def test_the_matchs_profile_steers_the_persona_pick_and_the_draft(app, client, llm):
+    write_profile(app, client, llm, "Short, lowercase.")
+    card_id = card(client)
+    give_profile(app, card_id)
+
+    llm.reply = drafted("tacos first, puns after?", persona="playful", persona_reason="puns in her bio")
+    client.post(f"/cards/{card_id}/drafts")
+
+    prompt = llm.prompts[-1]
+    block = prompt.split("<match_profile>")[1].split("</match_profile>")[0]
+    assert "bio: Bouldering, bad puns, worse karaoke" in block
+    assert "age: 29" in block and "job: Designer" in block and "city" not in block
+    assert "facts: Dog person" in block
+    assert "prompt: A perfect first date / Tacos, then a walk with no destination" in block
+    assert "from their profile, the match read and how the chat is going" in prompt
+    assert client.get(f"/cards/{card_id}/persona").json()["reason"] == "puns in her bio"
+
+
+def test_the_match_read_reads_the_profile(app, client, llm):
+    card_id = card(client)
+    give_profile(app, card_id)
+
+    llm.reply = "[]"
+    client.post(f"/cards/{card_id}/read")
+
+    assert "bio: Bouldering, bad puns, worse karaoke" in llm.prompts[-1]

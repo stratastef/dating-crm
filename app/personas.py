@@ -86,13 +86,15 @@ def prompt_lines(row: Row | None, learned: dict[str, str] | None = None) -> list
         return [
             *lines,
             f"chosen by the person: {row.persona}. Write in it.",
-            "As `persona`, name the one from this list that would suit the match best now; name this one unless"
+            "As `persona`, name the one from this list that would suit the match best now, from their profile, the"
+            " match read and how the chat is going; name this one unless"
             f" you are at least {SURE:.0%} sure the chat calls for another.",
         ]
     now = f"current: {row.persona} ({row.reason})" if row else "none yet"
     return [
         *lines,
-        f"automatic, {now}. Pick the one from this list that suits the match now and write in it; keep the"
+        f"automatic, {now}. Pick the one from this list that suits the match now, from their profile, the match"
+        " read and how the chat is going, and write in it; keep the"
         f" current one unless you are at least {SURE:.0%} sure the chat calls for another. Name it as `persona`.",
     ]
 
