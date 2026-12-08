@@ -97,7 +97,9 @@ struct Greeting: Equatable {
     }
 }
 
-/// Today's header: the greeting's opener large in New York, its line under it once picked.
+/// Today's header: the greeting's opener large in New York, its line under it once picked. Both are in `.primary`:
+/// the header sits on the strongest part of the color field, where the grey `.secondaryText` falls to about 2:1, while
+/// the label color stays above 4.5:1 in light and dark. The line is told apart by size and weight instead.
 struct GreetingRow: View {
     let opener: String
     let line: String?
@@ -106,10 +108,12 @@ struct GreetingRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(opener)
                 .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Text(line ?? " ")
                 .font(.system(.title3, design: .serif))
-                .foregroundStyle(.secondaryText)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
                 .opacity(line == nil ? 0 : 1)  // holds its place, so nothing jumps when the line comes in
                 .animation(.easeInOut(duration: 0.4), value: line)
         }

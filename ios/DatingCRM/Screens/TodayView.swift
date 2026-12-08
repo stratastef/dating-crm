@@ -371,8 +371,9 @@ private struct ColorField: View {
             [0, 0.5 - 0.1 * drift], [0.4 + 0.22 * drift, 0.45 + 0.12 * drift], [1, 0.55 + 0.1 * drift],
             [0, 1], [0.5, 1], [1, 1],
         ]
+        // The top row stays as it is while the rest swells: the greeting sits on it, and its text needs 4.5:1.
         let colors: [Color] = [
-            .accent.opacity(0.55 * glow), .accent.opacity(0.35 * glow), amber.opacity(0.35 * glow),
+            .accent.opacity(0.55), .accent.opacity(0.35), amber.opacity(0.35),
             pink.opacity(0.2 + 0.2 * wave), .accent.opacity(0.12 * glow), amber.opacity(0.15 * glow),
             page, page, page,
         ]
