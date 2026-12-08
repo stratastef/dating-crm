@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// One card, as Chat or Details; the toolbar's info button switches between them. The navigation bar shows the
-/// match's face and name, which open their full profile (`MatchProfileView`).
+/// match's face and name, which open their full profile (`MatchProfileView`), a page beside the card: a swipe left shows it.
 ///
 /// Chat is a clean messenger: a short intro (face, name, how they matched, View profile), the conversation as
 /// bubbles and the handover banner at its end. A pending draft sits in the thread as the user's next bubble, dashed
@@ -34,7 +34,10 @@ struct CardDetailView: View {
     @State private var needsVoice = false
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var handoverFired = 0
-    @State private var showsProfile = false
+    /// 0 the chat or details, 1 the match's profile beside it.
+    @State private var page = 0
+    /// The draft bubble's frame while it is edited, so a tap anywhere else ends the edit.
+    @State private var draftFrame: CGRect = .zero
     /// The docked draft's text as the user edits it, in the bubble or the composer.
     @State private var draftText = ""
     @State private var editingDraft = false
@@ -58,17 +61,23 @@ struct CardDetailView: View {
     }
 
     var body: some View {
-        Group {
-            switch tab {
-            case .chat: chat
-            case .details: details
+        TabView(selection: $page) {
+            Group {
+                switch tab {
+                case .chat: chat
+                case .details: details
+                }
             }
+            .tag(0)
+            MatchProfileView(client: client, person: .init(card: card), inline: true)
+                .tag(1)
         }
+        .tabViewStyle(.page(indexDisplayMode: .never))
         .navigationTitle(card.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Button { showsProfile = true } label: {
+                Button { showProfile(page == 0) } label: {
                     VStack(spacing: 1) {
                         Avatar(name: card.name, photo: card.leadPhotoUrl, size: 30)
                         Text("\(card.name) \(Image(systemName: "chevron.right"))")
@@ -84,9 +93,6 @@ struct CardDetailView: View {
                     tab = tab == .chat ? .details : .chat
                 }
             }
-        }
-        .sheet(isPresented: $showsProfile) {
-            MatchProfileView(client: client, person: .init(card: card))
         }
         .sheet(isPresented: $showsWhy) {
             if let draft = inlineDraft {
@@ -108,6 +114,7 @@ struct CardDetailView: View {
         .task { await load() }
         .task { persona = try? await client.persona(cardID: card.id) }
         .sensoryFeedback(.alert, trigger: handoverFired)
+        .sensoryFeedback(.selection, trigger: editingDraft) { _, editing in editing }
     }
 
     private static let headerHeight: CGFloat = 340
@@ -154,7 +161,7 @@ struct CardDetailView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondaryText)
                 .multilineTextAlignment(.center)
-            Button("View profile") { showsProfile = true }
+            Button("View profile") { showProfile(true) }
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 36)
@@ -222,6 +229,15 @@ struct CardDetailView: View {
                 }
             }
             .padding(14)
+            .coordinateSpace(.named(Self.thread))
+            .contentShape(.rect)
+            // Simultaneous, so a tap on a link or button outside the draft still does its own thing too.
+            .simultaneousGesture(
+                SpatialTapGesture(coordinateSpace: .named(Self.thread)).onEnded { tap in
+                    if !draftFrame.contains(tap.location) { toggleEditing() }
+                },
+                isEnabled: editingDraft
+            )
         }
         // Opens on the newest message (`load()` scrolls there), and stays there when the composer changes size.
         .scrollPosition($position)
@@ -251,6 +267,7 @@ struct CardDetailView: View {
                         .focused($draftFocused)
                         .onAppear { draftFocused = true }
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.thread)) } action: { draftFrame = $0 }
             } else {
                 DraftBubble { Text(draftText.isEmpty ? draft.text : draftText) }
                     .onTapGesture(perform: toggleEditing)
@@ -362,6 +379,13 @@ struct CardDetailView: View {
         .disabled(rewriting)
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
+    }
+
+    private static let thread = "thread"
+
+    private func showProfile(_ shown: Bool) {
+        if shown && editingDraft { toggleEditing() }
+        withAnimation { page = shown ? 1 : 0 }
     }
 
     private func toggleEditing() {
