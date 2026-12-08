@@ -37,6 +37,22 @@ struct TodayTests {
         #expect(request.url?.absoluteString == "https://crm.test/today")
     }
 
+    @Test func readsTheFacesOnTheReviewButtonAndToleratesAServerWithout() async throws {
+        server.respond("""
+        {"review": {"count": 2, "hot": 1, "faces": [{"name": "Ada", "photo_url": "https://crm.test/photos/1.jpg"},
+                                                   {"name": "Kim", "photo_url": null}]},
+         "overdue": [], "today": [], "coming_up": []}
+        """)
+        let today = try await server.client().today()
+        #expect(today.review.faces == [
+            ReviewSummary.Face(name: "Ada", photoUrl: URL(string: "https://crm.test/photos/1.jpg")),
+            ReviewSummary.Face(name: "Kim", photoUrl: nil),
+        ])
+
+        server.respond(#"{"review": {"count": 1, "hot": 0}, "overdue": [], "today": [], "coming_up": []}"#)
+        #expect(try await server.client().today().review == ReviewSummary(count: 1, hot: 0))
+    }
+
     @Test func sendsThePhonesTimeZone() async throws {
         server.respond(#"{"stalled_after_days": 3, "time_zone": "Europe/Berlin"}"#)
 

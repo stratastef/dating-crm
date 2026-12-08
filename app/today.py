@@ -22,9 +22,27 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+FACES = 3
+
+
+class Face(BaseModel):
+    name: str
+    photo_url: str | None  # the card's lead photo; null when it has none
+
+
 class ReviewSummary(BaseModel):
     count: int  # items waiting in the review queue
     hot: int  # how many of them are hot leads
+    faces: list[Face] = []  # who waits first, in queue order: one per card, at most `FACES`
+
+
+def faces(queue) -> list[Face]:
+    """The first `FACES` distinct cards in the queue, for the faces on Today's Review button."""
+    seen: dict[int, Face] = {}
+    for item in queue:
+        if item.card_id is not None and item.card_id not in seen and len(seen) < FACES:
+            seen[item.card_id] = Face(name=item.card_name, photo_url=(item.card or {}).get("lead_photo_url"))
+    return list(seen.values())
 
 
 class TodayItem(BaseModel):
@@ -93,7 +111,7 @@ def today(user: CurrentUser, db: Db):
     # The queue itself, so the summary row and the Review tab never disagree.
     queue = review.queue(user, db)
     return Today(
-        review=ReviewSummary(count=len(queue), hot=sum(item.hot for item in queue)),
+        review=ReviewSummary(count=len(queue), hot=sum(item.hot for item in queue), faces=faces(queue)),
         setup=setup.summary(user, db),
         overdue=[item.model_copy(update={"days_late": (day - when).days}) for when, item in timed if when < day],
         today=[item for when, item in timed if when == day]

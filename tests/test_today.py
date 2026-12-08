@@ -60,8 +60,22 @@ def test_the_review_summary_counts_match_the_review_queue(app, client, llm):
 
     review = client.get("/today").json()["review"]
 
-    assert review == {"count": 2, "hot": 1}
-    assert review == {"count": len(queue), "hot": sum(item["hot"] for item in queue)}
+    assert {key: review[key] for key in ("count", "hot")} == {"count": 2, "hot": 1}
+    assert review["count"] == len(queue) and review["hot"] == sum(item["hot"] for item in queue)
+
+
+def test_the_review_summary_shows_the_first_three_faces_waiting_once_each_hot_leads_first(app, client, llm):
+    write_profile(app, client, llm, "Short, lowercase, teasing.")
+    for name, minutes in [("Kim", 90), ("Ada", 5), ("Lou", 120), ("Max", 150)]:
+        client.post(f"/cards/{card_with_reply(client, name, minutes_ago=minutes)}/drafts")
+    ada = client.get("/cards").json()
+    ada_id = next(card["id"] for card in ada if card["name"] == "Ada")
+    client.post(f"/cards/{ada_id}/drafts")  # a second item for Ada: her face still shows once
+
+    review = client.get("/today").json()["review"]
+
+    assert [face["name"] for face in review["faces"]] == ["Ada", "Kim", "Lou"]
+    assert all(face["photo_url"] is None for face in review["faces"])
 
 
 def test_items_fall_into_overdue_today_and_coming_up_by_the_users_time_zone_on_both_sides_of_midnight(app, client, clock):
