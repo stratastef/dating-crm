@@ -87,12 +87,15 @@ jobs:
           PRODUCTION_ENV: ${{ secrets.PRODUCTION_ENV }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          scp compose.yaml compose.prod.yaml "$VPS:/opt/dating-crm/"
+          scp compose.yaml compose.prod.yaml deploy/backup.sh "$VPS:/opt/dating-crm/"
           { printf '%s\n' "$PRODUCTION_ENV"; echo "COMPOSE_FILE=compose.yaml:compose.prod.yaml"; echo "IMAGE_TAG=$GITHUB_SHA"; } \
             | ssh "$VPS" 'umask 077 && cat > /opt/dating-crm/.env'
           # The job token is valid only while this job runs; log out so it is not left on the VPS.
           echo "$GHCR_TOKEN" | ssh "$VPS" "docker login ghcr.io -u $GITHUB_ACTOR --password-stdin >/dev/null && cd /opt/dating-crm && docker compose pull --quiet; status=\$?; docker logout ghcr.io >/dev/null; exit \$status"
           ssh "$VPS" 'cd /opt/dating-crm && docker compose up -d --wait --wait-timeout 180 --remove-orphans || { docker compose logs --tail 200; exit 1; }'
+          # Nightly backup at 03:17 UTC (docs/backups.md). Rewrites only its own crontab line.
+          ssh "$VPS" '( crontab -l 2>/dev/null | grep -v "# goodhour-backup$"; echo "17 3 * * * /opt/dating-crm/backup.sh >> /opt/dating-crm/backups/backup.log 2>&1 # goodhour-backup" ) | crontab -' \
+            || echo "::warning::Could not install the nightly backup crontab line"
           # Only this repo's images, so other projects on the host keep theirs.
           ssh "$VPS" 'docker image prune -af --filter label=org.opencontainers.image.source=https://github.com/stratastef/dating-crm >/dev/null'
       - name: Check the public health endpoint
