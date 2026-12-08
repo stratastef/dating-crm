@@ -72,11 +72,12 @@ enum GuidedTour {
         index + 1 < steps.count ? index + 1 : nil
     }
 
-    /// Where a tab sits in iOS 26's floating tab bar on a screen of `size`: five equal items in a capsule 21 pt in
-    /// from the sides and bottom, 62 pt high. An estimate for the glow only; the tap reaches the real tab bar.
+    /// Where a tab sits in iOS 26's floating tab bar on a screen of `size`: five equal items 29 pt in from the sides
+    /// and 21 pt up from the bottom, 62 pt high, as measured in the simulator on an iPhone 17 Pro Max. An estimate
+    /// for the glow and the tap area; the tap itself reaches the real tab bar.
     static func tabItemFrame(_ tab: MainTabView.AppTab, in size: CGSize) -> CGRect {
         let tabs: [MainTabView.AppTab] = [.today, .review, .pipeline, .swipe, .you]
-        let bar = CGRect(x: 21, y: size.height - 21 - 62, width: size.width - 42, height: 62)
+        let bar = CGRect(x: 29, y: size.height - 21 - 62, width: size.width - 58, height: 62)
         let width = bar.width / CGFloat(tabs.count)
         let index = CGFloat(tabs.firstIndex(of: tab) ?? 0)
         return CGRect(x: bar.minX + index * width, y: bar.minY, width: width, height: bar.height).insetBy(dx: 2, dy: 2)

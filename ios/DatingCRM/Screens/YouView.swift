@@ -17,72 +17,81 @@ struct YouView: View {
     @AppStorage(HapticsSetting.key) private var haptics = true
     @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
     @State private var replaysIntro = false
+    /// The first row's id, to scroll back to.
+    private static let top = "top"
 
     // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`).
     @State private var opened = ProcessInfo.processInfo.environment["DCRM_OPEN"]
 
     var body: some View {
-        List {
-            NavigationLink {
-                DashboardView(client: client)
-            } label: {
-                if let dashboard {
-                    DashboardHeadline(dashboard: dashboard)
-                } else if dashboardFailed {
-                    Text("Dashboard")
-                } else {
-                    SkeletonHeadline()
-                }
-            }
-            NavigationLink("Autopilot") { AutopilotView(client: client) }
-                .tourSpotlight(.you)
-            NavigationLink("Preferences") { PreferencesView(client: client) }
-            NavigationLink("Swipe layout") { swipeLayout }
-            NavigationLink("Connected apps") { ConnectedAppsView(client: client) }
-            NavigationLink("Calendar") { CalendarView(client: client) }
-            Section {
-                NavigationLink("Photos") { PhotosView(client: client) }
-                NavigationLink("Bios and prompts") { BiosView(client: client) }
-                NavigationLink("Voice") { VoiceView(client: client) }
-            } header: {
-                Text("Profile").foregroundStyle(Color.primary)
-            }
-            Section {
-                NavigationLink("Notifications") { NotificationsView(client: client) }
-                Toggle("Haptics", isOn: $haptics)
-                    // Under the root `.tint(.primary)` an "on" switch is white on white in dark mode.
-                    .tint(.green)
-                    .onChange(of: haptics) { _, on in if on { Haptics.play(.press) } }  // so the user feels it is on
-                NavigationLink("Privacy") { PrivacyView(client: client) }
-                NavigationLink("Activity log") { ActivityLogView(client: client) }
-                NavigationLink("Find and purge") { PurgeView(client: client) }
-            } header: {
-                Text("Settings").foregroundStyle(Color.primary)
-            }
-            Section {
-                // The welcome carousel, then `MainTabView` shows the tour again, from Today.
-                Button("Replay the tour") { replaysIntro = true }
-            } header: {
-                Text("Help").foregroundStyle(Color.primary)
-            }
-            Section {
-                Button("Sign out") { confirmsSignOut = true }
-                    .confirmationDialog("Sign out of Goodhour?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
-                        Button("Sign out", role: .destructive) { Task { await attemptSignOut() } }
-                    } message: {
-                        Text("This phone stops getting your notifications. Your other devices stay signed in.")
+        ScrollViewReader { scroller in
+            List {
+                NavigationLink {
+                    DashboardView(client: client)
+                } label: {
+                    if let dashboard {
+                        DashboardHeadline(dashboard: dashboard)
+                    } else if dashboardFailed {
+                        Text("Dashboard")
+                    } else {
+                        SkeletonHeadline()
                     }
-                if let signOutError {
-                    ErrorRow(text: signOutError) { await attemptSignOut() }
                 }
-            } header: {
-                Text("Account").foregroundStyle(Color.primary)
+                .id(Self.top)
+                NavigationLink("Autopilot") { AutopilotView(client: client) }
+                    .tourSpotlight(.you)
+                NavigationLink("Preferences") { PreferencesView(client: client) }
+                NavigationLink("Swipe layout") { swipeLayout }
+                NavigationLink("Connected apps") { ConnectedAppsView(client: client) }
+                NavigationLink("Calendar") { CalendarView(client: client) }
+                Section {
+                    NavigationLink("Photos") { PhotosView(client: client) }
+                    NavigationLink("Bios and prompts") { BiosView(client: client) }
+                    NavigationLink("Voice") { VoiceView(client: client) }
+                } header: {
+                    Text("Profile").foregroundStyle(Color.primary)
+                }
+                Section {
+                    NavigationLink("Notifications") { NotificationsView(client: client) }
+                    Toggle("Haptics", isOn: $haptics)
+                        // Under the root `.tint(.primary)` an "on" switch is white on white in dark mode.
+                        .tint(.green)
+                        .onChange(of: haptics) { _, on in if on { Haptics.play(.press) } }  // so the user feels it is on
+                    NavigationLink("Privacy") { PrivacyView(client: client) }
+                    NavigationLink("Activity log") { ActivityLogView(client: client) }
+                    NavigationLink("Find and purge") { PurgeView(client: client) }
+                } header: {
+                    Text("Settings").foregroundStyle(Color.primary)
+                }
+                Section {
+                    // The welcome carousel, then `MainTabView` shows the tour again, from Today.
+                    Button("Replay the tour") { replaysIntro = true }
+                } header: {
+                    Text("Help").foregroundStyle(Color.primary)
+                }
+                Section {
+                    Button("Sign out") { confirmsSignOut = true }
+                        .confirmationDialog("Sign out of Goodhour?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
+                            Button("Sign out", role: .destructive) { Task { await attemptSignOut() } }
+                        } message: {
+                            Text("This phone stops getting your notifications. Your other devices stay signed in.")
+                        }
+                    if let signOutError {
+                        ErrorRow(text: signOutError) { await attemptSignOut() }
+                    }
+                } header: {
+                    Text("Account").foregroundStyle(Color.primary)
+                }
             }
-        }
-        .navigationTitle("You")
-        .fullScreenCover(isPresented: $replaysIntro, onDismiss: { tourSeen = false }) {
-            WelcomeCarousel { replaysIntro = false }
-                .modifier(MotionReducedReader())
+            .navigationTitle("You")
+            .fullScreenCover(isPresented: $replaysIntro, onDismiss: {
+                // Back to the top, so the tour's last step finds the Autopilot row on screen.
+                scroller.scrollTo(Self.top, anchor: .top)
+                tourSeen = false
+            }) {
+                WelcomeCarousel { replaysIntro = false }
+                    .modifier(MotionReducedReader())
+            }
         }
         .task {
             dashboard = try? await client.dashboard()
