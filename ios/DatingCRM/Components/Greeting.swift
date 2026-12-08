@@ -30,14 +30,16 @@ struct Greeting: Equatable {
 
     static let lastKey = "greeting.last"
 
-    enum Part: Equatable { case morning, afternoon, evening, night }
+    /// The five parts of the day, each with its own opener and pool.
+    enum Part: Equatable, CaseIterable { case earlyMorning, morning, afternoon, evening, lateNight }
 
     static func part(hour: Int) -> Part {
         switch hour {
-        case 5..<12: .morning
+        case 4..<7: .earlyMorning
+        case 7..<12: .morning
         case 12..<17: .afternoon
         case 17..<22: .evening
-        default: .night
+        default: .lateNight
         }
     }
 
@@ -46,43 +48,96 @@ struct Greeting: Equatable {
 
     static func opener(_ part: Part) -> String {
         switch part {
+        case .earlyMorning: "Early start"
         case .morning: "Good morning"
         case .afternoon: "Good afternoon"
         case .evening: "Good evening"
-        case .night: "Hello, night owl"
+        case .lateNight: "Hello, night owl"
         }
     }
 
     /// The lines that fit now. About today first, when there is something to say, then the pool for the time of day.
     static func lines(part: Part, datesToday: Int, waiting: Int) -> [String] {
         var about: [String] = []
-        if datesToday == 1 { about += ["You have a date today. Enjoy it.", "A date today. Go have a good time."] }
-        if datesToday > 1 { about += ["\(datesToday) dates today. Pace yourself."] }
-        if waiting == 0 && datesToday == 0 { about += ["Nothing waits on you. Enjoy the quiet.", "All caught up. The rest can wait."] }
+        if datesToday == 1 {
+            about += [
+                "You have a date today. Enjoy it.",
+                "A date today. Go have a good time.",
+                "Date day. Be yourself, that's the point.",
+            ]
+        }
+        if datesToday > 1 {
+            about += ["\(datesToday) dates today. Pace yourself.", "\(datesToday) dates today. Enjoy each one."]
+        }
+        if waiting == 0 && datesToday == 0 {
+            about += [
+                "Nothing waits on you. Enjoy the quiet.",
+                "All caught up. The rest can wait.",
+                "Nothing needs you right now. Nice.",
+            ]
+        }
         if !about.isEmpty { return about }
-        let pool: [String] = switch part {
+        return pool(part) + [
+            "Fewer, better dates.",
+            "Glad you're here.",
+            "Good conversations take their time.",
+        ]
+    }
+
+    /// The everyday lines for each part of the day: calm, short, no guilt, no urgency.
+    static func pool(_ part: Part) -> [String] {
+        switch part {
+        case .earlyMorning: [
+            "The day hasn't started yet. Neither have your matches.",
+            "Quiet hours. Nothing here is in a hurry.",
+            "Up early. Coffee first, replies later.",
+            "A calm start beats a fast one.",
+            "Ease in. The day will wait for you.",
+            "Early light, clear head. Good time to think about who you like.",
+            "Nothing's urgent before breakfast.",
+            "Take a slow minute before the day takes over.",
+        ]
         case .morning: [
             "Coffee first. Your matches can wait a minute.",
             "A fresh day for good conversations.",
             "Start easy. One good reply beats five quick ones.",
+            "Here's what's on your plate today.",
+            "New day, same rule: only the people worth it.",
+            "A quick look, then on with your morning.",
+            "Mornings are for clear heads and kind replies.",
+            "Plenty of day left for the good ones.",
         ]
         case .afternoon: [
             "A quick look, then back to your day.",
             "Here's where things stand.",
             "Take a minute for the people worth it.",
+            "Halfway through the day. Nothing's running away.",
+            "A short break is a good time for a good reply.",
+            "Check in, then get back to it.",
+            "Afternoons are for low-key catch-ups.",
+            "A few minutes here goes a long way.",
         ]
         case .evening: [
             "Evenings are for good conversations.",
             "A good hour to catch up.",
             "Wind down. Reply to the ones that matter.",
+            "The day's done. Time for the people you like.",
+            "Good evening for a good chat.",
+            "Settle in. Nothing here needs rushing.",
+            "Evenings suit thoughtful replies.",
+            "Make plans, or just enjoy the night.",
         ]
-        case .night: [
+        case .lateNight: [
             "Keep it short tonight. Sleep is a good look.",
             "Late replies can wait for morning.",
             "Rest well. Your matches will be here tomorrow.",
+            "The best replies are written after a good sleep.",
+            "Quick look, then lights out.",
+            "Nothing here needs you tonight.",
+            "Late night thoughts make better drafts than sends.",
+            "Tomorrow's a better time to say it.",
         ]
         }
-        return pool + ["Fewer, better dates.", "Glad you're here."]
     }
 
     /// One greeting for these facts, never with the line `last`.
@@ -105,20 +160,21 @@ struct GreetingRow: View {
     let line: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             Text(opener)
-                .font(.system(.largeTitle, design: .serif, weight: .semibold))
-                .fixedSize(horizontal: false, vertical: true)
+                .font(.pageTitle)
                 .accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true)
             Text(line ?? " ")
-                .font(.system(.title3, design: .serif))
+                .font(.lede)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .opacity(line == nil ? 0 : 1)  // holds its place, so nothing jumps when the line comes in
                 .animation(.easeInOut(duration: 0.4), value: line)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 12)
+        .padding(.top, Space.s)
+        .padding(.bottom, Space.l)  // with the row gap, 24 pt to the count: the header, then the news
         .accessibilityElement(children: .combine)
     }
 }

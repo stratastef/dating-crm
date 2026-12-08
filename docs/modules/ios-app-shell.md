@@ -53,7 +53,21 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `Splash(ready:finish:)` | `Splash.swift` | The animated splash. Only `DatingCRMApp` uses it. |
 | `Welcome(newAccount:finish:)` | `Welcome.swift` | The welcome after a sign-in. Only `DatingCRMApp` uses it. |
 
-Type: SF Pro text styles. New York (`.fontDesign(.serif)`) only for explanations, empty states, setup and monograms.
+## Type and spacing
+
+`Typography.swift` holds the scale and the spacing steps. Each screen has one header and at most one hero number, and the sizes step down from there:
+
+| Role | Font | Use |
+| --- | --- | --- |
+| display | `.display(size:)`: SF Pro Rounded bold, 64 pt scaled with Dynamic Type | The one hero number on a screen (Today's count) |
+| pageTitle | `.pageTitle`: New York semibold, `title` | A screen's header when it has no navigation title (Today's greeting). Other screens use the navigation title |
+| lede | `.lede`: New York, `body` | A warm line under the header, explanations, empty states, setup |
+| section | `.headline` | Section headers, row titles |
+| body | `.body` | Running text |
+| meta | `.subheadline` in `.secondaryText` | Second lines, times, counts |
+| caption | `.caption` | Small print, chat timestamps |
+
+SF Pro carries the facts and New York the voice: New York only for the greeting, explanations, empty states, setup and monograms. Gaps between blocks come from `Space` (4, 8, 12, 16, 24, 32 pt), never in-between values.
 
 ## Splash and haptics
 

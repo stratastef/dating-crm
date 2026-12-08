@@ -233,26 +233,45 @@ private struct Counter: View {
     let action: () -> Void
 
     @Environment(\.motionReduced) private var motionReduced
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 76
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 64
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(shown, format: .number)
-                    .font(.system(size: size, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(.accent)
-                    .contentTransition(motionReduced ? .opacity : .numericText(value: Double(shown)))
-                    .animation(.snappy(duration: 0.15), value: shown)
-                    .accessibilityLabel(Text(review.count, format: .number))
-                Text(title).font(.title3.weight(.semibold))
-                Text(subtitle).foregroundStyle(.secondaryText)
+            // The number beside its words, on one baseline, so the two read as one statement ("6 replies wait for
+            // you") and the number never crowds the line under it. Stacked when they don't fit side by side.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                    number
+                    words
+                }
+                VStack(alignment: .leading, spacing: Space.s) {
+                    number
+                    words
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens Review")
+    }
+
+    private var number: some View {
+        Text(shown, format: .number)
+            .font(.display(size: size))
+            .monospacedDigit()
+            .foregroundStyle(.accent)
+            .contentTransition(motionReduced ? .opacity : .numericText(value: Double(shown)))
+            .animation(.snappy(duration: 0.15), value: shown)
+            .accessibilityLabel(Text(review.count, format: .number))
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.title3.weight(.semibold))
+            Text(subtitle).font(.subheadline).foregroundStyle(.secondaryText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var title: String {
@@ -289,6 +308,7 @@ private struct FinishSetupRow: View {
             Button(action: open) {
                 HStack(spacing: 14) {
                     ProgressRing(progress: shown, label: "\(done)/\(total)")
+                        .padding(.vertical, Space.xs)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Finish setup").font(.headline)
                         Text(stepsLeft == 1 ? "1 step left" : "\(stepsLeft) steps left")
