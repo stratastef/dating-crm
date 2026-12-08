@@ -22,6 +22,8 @@ struct TodayView: View {
     @State private var rolled = CountUp.rolled
     /// When the color field began to swirl in this launch, if it has.
     @State private var swirled = CountUp.swirled
+    /// When something on Today last changed (the count, the hot leads, a date today), so the field swells with it.
+    @State private var changed: Date?
     /// This launch's greeting, once Today's first load picked it.
     @State private var greeting = Greeting.current
     @Environment(\.motionReduced) private var motionReduced
@@ -142,7 +144,12 @@ struct TodayView: View {
         return ZStack(alignment: .top) {
             Color(uiColor: .systemBackground)
             if !motionReduced {
-                ColorField(start: swirled)
+                ColorField(
+                    start: [swirled, changed].compactMap { $0 }.max(),
+                    part: Greeting.part(hour: Calendar.current.component(.hour, from: .now)),
+                    hot: today?.review.hot ?? 0,
+                    live: scrolled < 300
+                )
                     .frame(height: 360)
                     // Fade out over the lower part, so the field never ends in a seam above the rows below.
                     .mask {
@@ -190,6 +197,8 @@ struct TodayView: View {
         }
         do {
             let loaded = try await client.today()
+            // A reload that changes what Today says swells the field, as the launch does (not the first load).
+            if let before = today, Pulse(before) != Pulse(loaded) { changed = .now }
             withAnimation(motionReduced ? .easeInOut : .smooth) {
                 today = loaded
                 greeting = Greeting.forLaunch(today: loaded)
@@ -366,47 +375,79 @@ private struct ProgressRing: View {
 
 /// Indigo, amber and pink, fading into the page. For 1.8 s from `start` (Today's count rolling up at launch) the
 /// field swells and its middle drifts, then settles back where it was. Coming back to it later shows it at rest.
+/// What a reload has to change for the field to swell: the count, the hot leads, the dates today.
+private struct Pulse: Equatable {
+    let count, hot, dates: Int
+    init(_ today: Today) {
+        count = today.review.count
+        hot = today.review.hot
+        dates = today.today.filter { $0.kind == .date }.count
+    }
+}
+
+/// The color field, alive: it breathes slowly while Today is on screen, swells for 1.8 s from `start` (the launch,
+/// or a reload that changed something), warms toward pink with hot leads, and takes the part of the day's colors.
+/// The top row never moves or changes, because the greeting sits on it and needs 4.5:1.
 private struct ColorField: View {
     let start: Date?
+    let part: Greeting.Part
+    let hot: Int
+    /// On screen and near the top; off, the field holds still and draws nothing new.
+    let live: Bool
 
-    @State private var moving = false
+    @State private var visible = false
     private static let duration = 1.8
+    /// One slow breath, in seconds.
+    private static let breath = 14.0
 
     var body: some View {
-        TimelineView(.animation(paused: !moving)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !(visible && live))) { context in
             let progress = start.map { min(max(context.date.timeIntervalSince($0) / Self.duration, 0), 1) } ?? 1
-            mesh(wave: sin(progress * .pi))
+            let breathing = sin(context.date.timeIntervalSinceReferenceDate / Self.breath * 2 * .pi)
+            mesh(wave: sin(progress * .pi), breathing: breathing)
         }
         .accessibilityHidden(true)
-        .task(id: start) {
-            guard let start else { return }
-            let left = Self.duration - Date.now.timeIntervalSince(start)
-            guard left > 0 else { return }
-            moving = true
-            try? await Task.sleep(for: .seconds(left))
-            moving = false
-        }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .animation(.easeInOut(duration: 1.2), value: hot)
+        .animation(.easeInOut(duration: 2), value: part)
     }
 
-    /// The field at `wave`, 0 at rest to 1 at the height of the swirl.
-    private func mesh(wave: Double) -> some View {
+    /// The field at `wave`, 0 at rest to 1 at the height of the swell, with `breathing` (-1 to 1) on top.
+    private func mesh(wave: Double, breathing: Double) -> some View {
         let page = Color(uiColor: .systemBackground)
-        let amber = Color(red: 0.96, green: 0.62, blue: 0.04)
-        let pink = Color(red: 0.93, green: 0.28, blue: 0.6)
-        let drift = Float(wave)
-        let glow = 1 + 0.5 * wave
+        let tone = Self.tone(part)
+        let drift = Float(wave) + 0.12 * Float(breathing)
+        let sway = Float(0.04 * breathing)
+        let glow = (1 + 0.5 * wave + 0.08 * breathing) * tone.glow
+        let heat = min(Double(hot), 3) / 3
         let points: [SIMD2<Float>] = [
-            [0, 0], [0.5 + 0.2 * drift, 0], [1, 0],
-            [0, 0.5 - 0.1 * drift], [0.4 + 0.22 * drift, 0.45 + 0.12 * drift], [1, 0.55 + 0.1 * drift],
+            [0, 0], [0.5, 0], [1, 0],
+            [0, 0.5 - 0.1 * drift], [0.4 + 0.22 * drift + sway, 0.45 + 0.12 * drift], [1, 0.55 + 0.1 * drift - sway],
             [0, 1], [0.5, 1], [1, 1],
         ]
-        // The top row stays as it is while the rest swells: the greeting sits on it, and its text needs 4.5:1.
         let colors: [Color] = [
-            .accent.opacity(0.55), .accent.opacity(0.35), amber.opacity(0.35),
-            pink.opacity(0.2 + 0.2 * wave), .accent.opacity(0.12 * glow), amber.opacity(0.15 * glow),
+            .accent.opacity(0.55), .accent.opacity(0.35), Self.amber.opacity(0.35),
+            Self.pink.opacity((0.2 + 0.2 * wave + 0.12 * heat) * tone.pink),
+            .accent.opacity(0.12 * glow),
+            Self.amber.opacity(0.15 * glow * tone.amber),
             page, page, page,
         ]
         return MeshGradient(width: 3, height: 3, points: points, colors: colors)
+    }
+
+    private static let amber = Color(red: 0.96, green: 0.62, blue: 0.04)
+    private static let pink = Color(red: 0.93, green: 0.28, blue: 0.6)
+
+    /// The part of the day's mix: amber in the morning, pink in the evening, all of it dimmer late at night.
+    static func tone(_ part: Greeting.Part) -> (amber: Double, pink: Double, glow: Double) {
+        switch part {
+        case .earlyMorning: (1.5, 0.7, 0.9)
+        case .morning: (1.4, 0.8, 1)
+        case .afternoon: (1, 1, 1)
+        case .evening: (0.8, 1.4, 1)
+        case .lateNight: (0.6, 1.1, 0.75)
+        }
     }
 }
 

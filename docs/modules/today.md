@@ -30,5 +30,5 @@ Under the count, "Finish setup" has a progress ring (the accent arc for the shar
 
 ## Limits
 
-- The color field drifts only as the count rolls up on an open; otherwise it is still, its warmth following the count.
+- The color field is alive while Today is on screen and near the top: it breathes on a slow 14 s cycle, swells for 1.8 s on an open and on any reload that changes the count, the hot leads or the dates today (`Pulse`), warms toward pink with hot leads, and takes the part of the day's mix (amber in the morning, pink in the evening, dimmer late at night). Its top row, under the greeting, never changes. It fades out over its lower half, and holds still off screen, scrolled away, or with Reduce Motion or Low Power Mode (where it is hidden).
 - Seen on screen in light, dark, at the largest accessibility size and empty (`docs/design/screenshots/redesign/t54-*`). Not seen: the count rolling up on open, the field drifting, Reduce Motion, the rating sheet and opening a card from a row (no taps in the simulator checks), and VoiceOver.
