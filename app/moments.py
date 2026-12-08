@@ -163,11 +163,13 @@ def similar(
     persona: str | None = None,
     limit: int = 5,
     lookalikes: dict[int, float] | None = None,
+    exclude_past_chat_id: int | None = None,
 ) -> list[Moment]:
     """The past moments most like `query` (the card's last lines, or what an opener goes from), from chats that
     went well and not from this card, ranked by similarity with the outcome and persona boosts. Empty when
     nothing can be embedded. A moment from a look-alike match (`lookalikes`: card ID to profile similarity, see
-    `app/lookalikes.py`) ranks as if up to `LOOKALIKE_BOOST` times as similar."""
+    `app/lookalikes.py`) ranks as if up to `LOOKALIKE_BOOST` times as similar. `exclude_past_chat_id` leaves one
+    past chat out (the replay test drafts replies from it, see `app/replay.py`)."""
     vectors = embeddings.embed(db, user_id, [query])
     if not vectors:
         return []
@@ -185,6 +187,7 @@ def similar(
             LEFT JOIN card_personas cp ON cp.card_id = m.card_id AND cp.user_id = m.user_id
             WHERE m.user_id = :user_id AND m.embedding IS NOT NULL AND m.card_id IS DISTINCT FROM :card_id
               AND p.card_id IS DISTINCT FROM :card_id
+              AND coalesce(m.past_chat_id, 0) <> coalesce(CAST(:exclude AS bigint), -1)
               AND (p.outcome IN ('date', 'number') OR c.led_to_date)
               -- a card copied into a past chat counts once, as the past chat
               AND NOT EXISTS (SELECT 1 FROM past_chats copy WHERE copy.card_id = m.card_id AND copy.user_id = m.user_id)
@@ -192,7 +195,13 @@ def similar(
             LIMIT :candidates
             """
         ),
-        {"user_id": user_id, "card_id": card_id, "query": embeddings.literal(vectors[0]), "candidates": CANDIDATES},
+        {
+            "user_id": user_id,
+            "card_id": card_id,
+            "query": embeddings.literal(vectors[0]),
+            "candidates": CANDIDATES,
+            "exclude": exclude_past_chat_id,
+        },
     ).all()
     from app.cards import is_good_date  # here, not at the top: `app.cards` imports this module
 

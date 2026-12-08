@@ -102,8 +102,9 @@ class Lookalike:
     persona: str | None
 
 
-def nearest(db: Connection, user_id: int, card_id: int) -> list[Lookalike]:
-    """The `NEAREST` other matches with the most similar vibe whose chat has a result, nearest first."""
+def nearest(db: Connection, user_id: int, card_id: int, exclude_card_id: int | None = None) -> list[Lookalike]:
+    """The `NEAREST` other matches with the most similar vibe whose chat has a result, nearest first, leaving out
+    `exclude_card_id` too (the replay test's source card, see `app/replay.py`)."""
     rows = db.execute(
         text(
             f"""
@@ -114,13 +115,14 @@ def nearest(db: Connection, user_id: int, card_id: int) -> list[Lookalike]:
             JOIN cards c ON c.id = v.card_id AND c.user_id = v.user_id
             LEFT JOIN card_personas cp ON cp.card_id = c.id AND cp.user_id = c.user_id
             LEFT JOIN past_chats copy ON copy.card_id = c.id AND copy.user_id = c.user_id
-            WHERE v.user_id = :user_id AND v.card_id <> :card_id AND v.embedding IS NOT NULL
+            WHERE v.user_id = :user_id AND v.card_id <> :card_id AND v.card_id <> coalesce(CAST(:exclude AS bigint), 0)
+              AND v.embedding IS NOT NULL
               AND (SELECT embedding FROM mine) IS NOT NULL AND {_RESULT} IS NOT NULL
             ORDER BY v.embedding <=> (SELECT embedding FROM mine)
             LIMIT :nearest
             """
         ),
-        {"user_id": user_id, "card_id": card_id, "nearest": NEAREST},
+        {"user_id": user_id, "card_id": card_id, "nearest": NEAREST, "exclude": exclude_card_id},
     ).all()
     return [
         Lookalike(row.card_id, float(row.similarity), row.result, row.persona)

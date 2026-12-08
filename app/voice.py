@@ -80,12 +80,19 @@ GOOD_DATE_BOOST = 1.5
 PERSONA_BOOST = 1.2
 
 
-def similar_chats(db: Connection, user_id: int, card_id: int, limit: int = 3, persona: str | None = None) -> list:
+def similar_chats(
+    db: Connection,
+    user_id: int,
+    card_id: int,
+    limit: int = 3,
+    persona: str | None = None,
+    exclude_past_chat_id: int | None = None,
+) -> list:
     """The user's chats that went well, most similar to the card's conversation first: live chats that led to a
     date, and imported past chats that led to a date or a number swap.
 
     A chat that led to a good date ranks as if it were `GOOD_DATE_BOOST` times as similar, and one in
-    `persona` as if it were `PERSONA_BOOST` times as similar.
+    `persona` as if it were `PERSONA_BOOST` times as similar. `exclude_past_chat_id` leaves one past chat out.
     """
     from app.cards import is_good_date  # here, not at the top: `app.cards` imports this module
 
@@ -114,6 +121,7 @@ def similar_chats(db: Connection, user_id: int, card_id: int, limit: int = 3, pe
                        json_agg(json_build_object('sender', pm.sender, 'body', pm.body) ORDER BY pm.position)
                 FROM past_chats p JOIN past_messages pm ON pm.past_chat_id = p.id AND pm.user_id = p.user_id
                 WHERE p.user_id = :user_id AND p.outcome IN ('date', 'number') AND p.card_id IS DISTINCT FROM :card_id
+                  AND p.id <> coalesce(CAST(:exclude AS bigint), 0)
                 GROUP BY p.id
             )
             SELECT card_id, past_chat_id, date_rating, persona, messages,
@@ -121,7 +129,7 @@ def similar_chats(db: Connection, user_id: int, card_id: int, limit: int = 3, pe
             FROM chats
             """
         ),
-        {"user_id": user_id, "card_id": card_id},
+        {"user_id": user_id, "card_id": card_id, "exclude": exclude_past_chat_id},
     ).all()
 
     def rank(chat) -> tuple:

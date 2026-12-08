@@ -1,6 +1,7 @@
 """Copilot drafts: an opener or reply Claude writes for a card in the user's voice, and the user's edit of it."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -159,11 +160,14 @@ def _examples(
     notes: str,
     persona: str | None,
     alike: dict[int, float],
+    exclude_past_chat_id: int | None = None,
 ) -> list[str]:
     """The prompt's examples: the past moments most like this one (`app/moments.py`), or, while there are none
     to search (no embeddings yet), whole past chats that led to a date (`similar_chats()`)."""
     query = moments.query_for([(m.sender, m.body) for m in messages], notes)
-    found = moments.similar(db, user_id, card_id, query, persona, lookalikes=alike)
+    found = moments.similar(
+        db, user_id, card_id, query, persona, lookalikes=alike, exclude_past_chat_id=exclude_past_chat_id
+    )
     if found:
         return [
             "<example_moments>",
@@ -178,10 +182,24 @@ def _examples(
         "<example_chats>",
         *(
             "\n".join(["<chat>", *chat_lines((line["sender"], line["body"]) for line in chat.messages), "</chat>"])
-            for chat in similar_chats(db, user_id, card_id, persona=persona)
+            for chat in similar_chats(db, user_id, card_id, persona=persona, exclude_past_chat_id=exclude_past_chat_id)
         ),
         "</example_chats>",
     ]
+
+
+@dataclass(frozen=True)
+class Variant:
+    """Which of the learned parts a draft's prompt uses. A live draft uses all of them; the replay test
+    (`app/replay.py`) turns them off one at a time to see what each is worth, and leaves out the chat it replays
+    from so the draft cannot copy the reply it is scored against."""
+
+    personas: bool = True  # the persona block, the persona notes and what fizzled
+    moments: bool = True  # example moments (or example chats)
+    lookalikes: bool = True  # the look-alikes hint and boost
+    checks: bool = True  # the guardrail and hot-lead checks on the finished draft
+    exclude_past_chat_id: int | None = None
+    exclude_card_id: int | None = None
 
 
 class CannotDraft(Exception):
@@ -210,7 +228,9 @@ def _asked_for_a_time(db: Connection, user_id: int, card_id: int) -> bool:
     return not held and vault.read_token(db, user_id, calendar.VAULT_APP) is not None
 
 
-def draft_for(db: Connection, user_id: int, card_id: int, rule: str = "", offer: bool = True) -> tuple[Row, str]:
+def draft_for(
+    db: Connection, user_id: int, card_id: int, rule: str = "", offer: bool = True, variant: Variant = Variant()
+) -> tuple[Row, str]:
     """Have Claude write a draft for the card and store it as `pending`. Returns the draft and the match's name.
 
     `rule` is one more sentence for the task, for a caller that limits what the draft may say. Raises
@@ -218,7 +238,7 @@ def draft_for(db: Connection, user_id: int, card_id: int, rule: str = "", offer:
 
     When the match asked for a time (see `_asked_for_a_time()`), the draft ends with a sentence that offers
     free slots, each held for this draft (`calendar.offer_slots()`). A caller that offers times itself
-    passes `offer=False`.
+    passes `offer=False`. `variant` says which learned parts the prompt uses (all, except in the replay test).
     """
     offer = offer and _asked_for_a_time(db, user_id, card_id)
     if offer:
@@ -227,7 +247,7 @@ def draft_for(db: Connection, user_id: int, card_id: int, rule: str = "", offer:
     if not card:
         raise CannotDraft(404, "card not found")
     their_profile = profile_lines(card.profile)
-    alike = lookalikes.nearest(db, user_id, card_id)
+    alike = lookalikes.nearest(db, user_id, card_id, variant.exclude_card_id) if variant.lookalikes else []
     profile = db.execute(
         text("SELECT profile FROM voice_profiles WHERE user_id = :user_id"), {"user_id": user_id}
     ).scalar_one_or_none()
@@ -237,9 +257,9 @@ def draft_for(db: Connection, user_id: int, card_id: int, rule: str = "", offer:
     messages = conversation(db, user_id, card_id)
     kind = "reply" if messages else "opener"
     style = match_style.measure(body for sender, body in messages if sender == "them")
-    current_persona = personas.current(db, user_id, card_id)
+    current_persona = personas.current(db, user_id, card_id) if variant.personas else None
     persona = current_persona.persona if current_persona else None
-    learned = personas.notes(db, user_id)
+    learned = personas.notes(db, user_id) if variant.personas else {}
     wants = current_preferences(db, user_id)
     now = datetime.now(UTC)
     wait = timing.formula(db, user_id, card_id, now)
@@ -249,9 +269,19 @@ def draft_for(db: Connection, user_id: int, card_id: int, rule: str = "", offer:
             f"<style_profile>\n{profile}\n</style_profile>",
             f"<what_i_want>\nwishes: {wants.wishes}\nmust-haves: {'; '.join(wants.must_haves)}"
             f"\ndealbreakers: {'; '.join(wants.dealbreakers)}\n</what_i_want>",
-            *_examples(
-                db, user_id, card_id, messages, "\n".join([card.notes, *their_profile]).strip(), persona,
-                lookalikes.boosts(alike),
+            *(
+                _examples(
+                    db,
+                    user_id,
+                    card_id,
+                    messages,
+                    "\n".join([card.notes, *their_profile]).strip(),
+                    persona,
+                    lookalikes.boosts(alike),
+                    variant.exclude_past_chat_id,
+                )
+                if variant.moments
+                else []
             ),
             f"<match>\napp: {card.app}\nname: {card.name}\nnotes: {card.notes}\n</match>",
             "<match_profile>",
@@ -263,10 +293,16 @@ def draft_for(db: Connection, user_id: int, card_id: int, rule: str = "", offer:
             "<match_read>",
             *read_lines(db, user_id, card_id),
             "</match_read>",
-            "<persona>",
-            *personas.prompt_lines(current_persona, learned),
-            "</persona>",
-            f"<what_fizzled>\n{learned.get(personas.AVOID, '')}\n</what_fizzled>",
+            *(
+                [
+                    "<persona>",
+                    *personas.prompt_lines(current_persona, learned),
+                    "</persona>",
+                    f"<what_fizzled>\n{learned.get(personas.AVOID, '')}\n</what_fizzled>",
+                ]
+                if variant.personas
+                else []
+            ),
             "<match_style>",
             *match_style.prompt_lines(style),
             "</match_style>",
@@ -341,8 +377,8 @@ def draft_for(db: Connection, user_id: int, card_id: int, rule: str = "", offer:
             "id": draft_id,
             "user_id": user_id,
             "original": original,
-            "guardrail": jev.guardrail_hits(db, user_id, original),
-            "hot_lead": jev.is_hot_lead(db, user_id, original),
+            "guardrail": jev.guardrail_hits(db, user_id, original) if variant.checks else None,
+            "hot_lead": jev.is_hot_lead(db, user_id, original) if variant.checks else False,
         },
     ).one()
     return draft, card.name
