@@ -20,6 +20,7 @@ struct ConnectedAppsTests {
         #expect(apps.map(\.app) == ["tinder", "hinge", "bumble"])
         #expect(apps.map(\.state) == [.broken, .noConnector, .copilotOnly])
         #expect(apps[0].alert?.reason == "auth failure")
+        #expect(apps[0].alert?.error == "HTTPStatusError 401")
         #expect(apps[0].alert?.createdAt.timeIntervalSince1970.rounded(.down) == 1_795_512_600)
         #expect(apps[1].alert == nil)
         let request = try #require(server.requests.first)
@@ -44,6 +45,19 @@ struct ConnectedAppsTests {
         #expect(request.httpMethod == "PUT")
         #expect(request.url?.absoluteString == "https://crm.test/connectors/tinder/token")
         #expect(String(data: try #require(request.httpBody), encoding: .utf8) == #"{"token":"tinder-session-secret"}"#)
+    }
+
+    @Test func connectsTinderWithTheHeadersItsWebSignInSent() async throws {
+        server.respond("", status: 204)
+
+        try await server.client().connect(app: "tinder", token: "tinder-session-secret", headers: ["platform": "web"])
+
+        let request = try #require(server.requests.first)
+        #expect(request.httpMethod == "PUT")
+        #expect(request.url?.absoluteString == "https://crm.test/connectors/tinder/token")
+        let body = try JSONSerialization.jsonObject(with: try #require(request.httpBody)) as? [String: Any]
+        #expect(body?["token"] as? String == "tinder-session-secret")
+        #expect(body?["headers"] as? [String: String] == ["platform": "web"])
     }
 
     @Test func marksAnAppCopilotOnly() async throws {

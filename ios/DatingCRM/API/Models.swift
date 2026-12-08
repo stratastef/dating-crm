@@ -526,6 +526,8 @@ enum ConnectorState: String, Codable {
 /// Why a connector stopped. `reason` is `auth failure` (the session ended) or `ban signal`.
 struct ConnectorAlert: Codable, Equatable {
     let reason: String
+    /// What the app answered, such as `401 Unauthorized` and the URL. Never holds the token.
+    var error: String? = nil
     let createdAt: Date
 }
 
