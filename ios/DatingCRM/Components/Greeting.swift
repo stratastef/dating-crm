@@ -63,7 +63,7 @@ struct Greeting: Equatable {
             about += [
                 "You have a date today. Enjoy it.",
                 "A date today. Go have a good time.",
-                "Date day. Be yourself, that's the point.",
+                "A date today. Be yourself, that's the point.",
             ]
         }
         if datesToday > 1 {
