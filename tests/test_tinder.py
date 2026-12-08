@@ -19,6 +19,8 @@ FIXTURES = Path(__file__).parent / "fixtures" / "tinder"
 TOKEN = "tinder-session-secret"
 ME = "5f0000000000000000000001"
 ANA, BEA, CLEO = (ME + person for person in ("5f00000000000000000000a1", "5f00000000000000000000b2", "5f00000000000000000000c3"))
+CLEO_PHOTO_1 = "https://images-ssl.gotinder.com/5f00000000000000000000c3/p-c3-1.jpg"
+CLEO_PHOTO_2 = "https://images-ssl.gotinder.com/5f00000000000000000000c3/p-c3-2.jpg"
 
 
 class StubTinder:
@@ -76,12 +78,28 @@ def user_id(db):
 def test_read_matches_returns_every_match_on_every_page(db, user_id, tinder):
     matches = call(db, user_id, TinderConnector(), "read_matches")
 
-    assert matches == [
-        {"id": ANA, "name": "Ana", "has_messages": False, "last_message_id": None},
-        {"id": BEA, "name": "Bea", "has_messages": False, "last_message_id": None},
-        {"id": CLEO, "name": "Cleo", "has_messages": True, "last_message_id": "64c00000000000000000c002"},
+    assert [(m["id"], m["name"], m["has_messages"], m["last_message_id"]) for m in matches] == [
+        (ANA, "Ana", False, None),
+        (BEA, "Bea", False, None),
+        (CLEO, "Cleo", True, "64c00000000000000000c002"),
     ]
     assert {request.headers["X-Auth-Token"] for request in tinder.requests} == {TOKEN}
+
+
+def test_read_matches_reads_each_match_profile_and_photos(db, user_id, tinder):
+    matches = {match["name"]: match for match in call(db, user_id, TinderConnector(), "read_matches")}
+
+    cleo = matches["Cleo"]
+    assert cleo["photos"] == [CLEO_PHOTO_1, CLEO_PHOTO_2]
+    assert {key: cleo["profile"][key] for key in ("bio", "job", "school", "city")} == {
+        "bio": "Bouldering, pad see ew, bad puns.",
+        "job": "Product designer at Acme",
+        "school": "Pratt Institute",
+        "city": "Brooklyn",
+    }
+    assert cleo["profile"]["age"] >= 31  # born 1995: from the birth date, so it depends on today
+    assert matches["Ana"]["photos"] == []
+    assert (matches["Ana"]["profile"]["bio"], matches["Ana"]["profile"]["job"]) == ("", None)
 
 
 def test_read_messages_tells_my_messages_from_theirs(db, user_id, tinder):
@@ -182,6 +200,21 @@ def test_a_later_sync_adds_what_is_new_without_duplicates(client, app, tinder):
         ("64c00000000000000000c002", "me", "Hey Cleo, good thanks. You?"),
         ("64c00000000000000000c003", "them", "All good. Coffee on Friday?"),
     ]
+
+
+def test_sync_puts_the_match_profile_and_photos_on_the_card_once(client, app, tinder):
+    submit_token(client)
+    run_jobs(app)
+    tinder.later = True
+    sync_again(app)  # the same photos again: still stored once
+
+    cleo = cards(client)["Cleo"]
+    assert cleo["photos"] == [CLEO_PHOTO_1, CLEO_PHOTO_2]
+    assert cleo["lead_photo_url"] == CLEO_PHOTO_1
+    assert cleo["profile"]["bio"] == "Bouldering, pad see ew, bad puns."
+    assert (cleo["profile"]["job"], cleo["profile"]["city"]) == ("Product designer at Acme", "Brooklyn")
+    assert cleo["profile"]["prompts"] == [] and cleo["profile"]["facts"] == []
+    assert cards(client)["Ana"]["photos"] == []
 
 
 def test_sync_keeps_the_stage_and_notes_the_user_set(client, app, tinder):
