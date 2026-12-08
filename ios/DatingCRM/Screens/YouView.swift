@@ -27,6 +27,9 @@ struct YouView: View {
     /// The Haptics switch (`HapticsSetting`): kept on this phone only.
     @AppStorage(HapticsSetting.key) private var haptics = true
     @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
+    /// The first row's id, to scroll back to.
+    private static let top = "top"
+    @State private var replayingOnboarding = false
 
     // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`). The tiles
     // push through it too.
@@ -38,104 +41,117 @@ struct YouView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                NavigationLink { YourProfileView(client: client) } label: { profileRow }
+        ScrollViewReader { scroller in
+            List {
+                Section {
+                    NavigationLink { YourProfileView(client: client) } label: { profileRow }
+                }
+                .id(Self.top)
+                Section {
+                    HStack(spacing: 10) {
+                        tile(
+                            "autopilot", label: "Autopilot", dot: autopilot?.title == "On",
+                            value: autopilot?.title ?? "–", detail: autopilot?.detail ?? "")
+                        .tourSpotlight(.you)
+                        tile(
+                            "dashboard", label: "This week", dot: false,
+                            value: dashboard?.thisWeek.map(Self.rate) ?? "–",
+                            detail: dashboard?.thisWeek == nil
+                                ? (dashboardFailed ? "Open the Dashboard" : "No time recorded yet") : "good dates per hour")
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
+                Section {
+                    NavigationLink { AutopilotView(client: client) } label: {
+                        SettingsLabel(title: "Autopilot", symbol: "bolt", value: autopilot?.title)
+                    }
+                    NavigationLink { PreferencesView(client: client) } label: {
+                        SettingsLabel(title: "What you want", symbol: "heart")
+                    }
+                    NavigationLink { swipeLayout } label: {
+                        SettingsLabel(title: "Swipe layout", symbol: "square.stack")
+                    }
+                } header: {
+                    header("How Goodhour works for you")
+                }
+                Section {
+                    NavigationLink { ConnectedAppsView(client: client) } label: {
+                        SettingsLabel(
+                            title: "Connected apps", symbol: "link", value: appsValue,
+                            attention: apps?.contains { $0.state == .broken } == true)
+                    }
+                    NavigationLink { CalendarView(client: client) } label: {
+                        SettingsLabel(title: "Calendar", symbol: "calendar", value: calendarConnected.map { $0 ? "Connected" : "Off" })
+                    }
+                } header: {
+                    header("Connections")
+                }
+                Section {
+                    NavigationLink { NotificationsView(client: client) } label: {
+                        SettingsLabel(title: "Notifications", symbol: "bell")
+                    }
+                    NavigationLink { PrivacyView(client: client) } label: {
+                        SettingsLabel(title: "Privacy", symbol: "lock")
+                    }
+                    Toggle(isOn: $haptics) {
+                        SettingsLabel(title: "Haptics", symbol: "iphone.radiowaves.left.and.right")
+                    }
+                    // Under the root `.tint(.primary)` an "on" switch is white on white in dark mode.
+                    .tint(.green)
+                    .onChange(of: haptics) { _, on in if on { Haptics.play(.press) } }  // so the user feels it is on
+                } header: {
+                    header("Settings")
+                }
+                Section {
+                    NavigationLink { ActivityLogView(client: client) } label: {
+                        SettingsLabel(title: "Activity log", symbol: "list.bullet")
+                    }
+                    NavigationLink { PurgeView(client: client) } label: {
+                        SettingsLabel(title: "Find and purge", symbol: "trash")
+                    }
+                } header: {
+                    header("Your data")
+                }
+                Section {
+                    // `MainTabView` shows the tour again, from Today. Back to the top first, so the tour's last step
+                    // finds the Autopilot tile on screen.
+                    Button {
+                        scroller.scrollTo(Self.top, anchor: .top)
+                        tourSeen = false
+                    } label: {
+                        SettingsLabel(title: "Replay the tour", symbol: "arrow.counterclockwise")
+                    }
+                    Button { replayingOnboarding = true } label: {
+                        SettingsLabel(title: "Replay onboarding", symbol: "sparkles")
+                    }
+                } header: {
+                    header("Help")
+                }
+                Section {
+                    Button { confirmsSignOut = true } label: {
+                        SettingsLabel(title: "Sign out", symbol: "rectangle.portrait.and.arrow.right")
+                    }
+                    .confirmationDialog("Sign out of Goodhour?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
+                        Button("Sign out", role: .destructive) { Task { await attemptSignOut() } }
+                    } message: {
+                        Text("This phone stops getting your notifications. Your other devices stay signed in.")
+                    }
+                    if let signOutError {
+                        ErrorRow(text: signOutError) { await attemptSignOut() }
+                    }
+                }
             }
-            Section {
-                HStack(spacing: 10) {
-                    tile(
-                        "autopilot", label: "Autopilot", dot: autopilot?.title == "On",
-                        value: autopilot?.title ?? "–", detail: autopilot?.detail ?? "")
-                    .tourSpotlight(.you)
-                    tile(
-                        "dashboard", label: "This week", dot: false,
-                        value: dashboard?.thisWeek.map(Self.rate) ?? "–",
-                        detail: dashboard?.thisWeek == nil
-                            ? (dashboardFailed ? "Open the Dashboard" : "No time recorded yet") : "good dates per hour")
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-            }
-            Section {
-                NavigationLink { AutopilotView(client: client) } label: {
-                    SettingsLabel(title: "Autopilot", symbol: "bolt", value: autopilot?.title)
-                }
-                NavigationLink { PreferencesView(client: client) } label: {
-                    SettingsLabel(title: "What you want", symbol: "heart")
-                }
-                NavigationLink { swipeLayout } label: {
-                    SettingsLabel(title: "Swipe layout", symbol: "square.stack")
-                }
-            } header: {
-                header("How Goodhour works for you")
-            }
-            Section {
-                NavigationLink { ConnectedAppsView(client: client) } label: {
-                    SettingsLabel(
-                        title: "Connected apps", symbol: "link", value: appsValue,
-                        attention: apps?.contains { $0.state == .broken } == true)
-                }
-                NavigationLink { CalendarView(client: client) } label: {
-                    SettingsLabel(title: "Calendar", symbol: "calendar", value: calendarConnected.map { $0 ? "Connected" : "Off" })
-                }
-            } header: {
-                header("Connections")
-            }
-            Section {
-                NavigationLink { NotificationsView(client: client) } label: {
-                    SettingsLabel(title: "Notifications", symbol: "bell")
-                }
-                NavigationLink { PrivacyView(client: client) } label: {
-                    SettingsLabel(title: "Privacy", symbol: "lock")
-                }
-                Toggle(isOn: $haptics) {
-                    SettingsLabel(title: "Haptics", symbol: "iphone.radiowaves.left.and.right")
-                }
-                // Under the root `.tint(.primary)` an "on" switch is white on white in dark mode.
-                .tint(.green)
-                .onChange(of: haptics) { _, on in if on { Haptics.play(.press) } }  // so the user feels it is on
-            } header: {
-                header("Settings")
-            }
-            Section {
-                NavigationLink { ActivityLogView(client: client) } label: {
-                    SettingsLabel(title: "Activity log", symbol: "list.bullet")
-                }
-                NavigationLink { PurgeView(client: client) } label: {
-                    SettingsLabel(title: "Find and purge", symbol: "trash")
-                }
-            } header: {
-                header("Your data")
-            }
-            Section {
-                // `MainTabView` shows the tour again, from Today.
-                Button { tourSeen = false } label: {
-                    SettingsLabel(title: "Replay the tour", symbol: "arrow.counterclockwise")
-                }
-            } header: {
-                header("Help")
-            }
-            Section {
-                Button { confirmsSignOut = true } label: {
-                    SettingsLabel(title: "Sign out", symbol: "rectangle.portrait.and.arrow.right")
-                }
-                .confirmationDialog("Sign out of Goodhour?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
-                    Button("Sign out", role: .destructive) { Task { await attemptSignOut() } }
-                } message: {
-                    Text("This phone stops getting your notifications. Your other devices stay signed in.")
-                }
-                if let signOutError {
-                    ErrorRow(text: signOutError) { await attemptSignOut() }
-                }
-            }
+            // The root sets `.plain`; You is grouped like iOS Settings.
+            .listStyle(.insetGrouped)
+            .navigationTitle("You")
+            .refreshable { await load() }
+            // Again on every return, so a value changed on an inner screen shows here.
+            .task { await load() }
         }
-        // The root sets `.plain`; You is grouped like iOS Settings.
-        .listStyle(.insetGrouped)
-        .navigationTitle("You")
-        .refreshable { await load() }
-        // Again on every return, so a value changed on an inner screen shows here.
-        .task { await load() }
+        .fullScreenCover(isPresented: $replayingOnboarding) {
+            ReplayOnboarding(client: client) { replayingOnboarding = false }
+        }
         .navigationDestination(item: $opened) { screen in
             switch screen {
             case "dashboard": DashboardView(client: client)
@@ -282,5 +298,38 @@ struct YouView: View {
 
     private static func rate(_ perHour: Double) -> String {
         perHour.formatted(.number.precision(.fractionLength(2)))
+    }
+}
+
+/// Onboarding again from the start, for an account that already finished it, in a new account's order: the welcome,
+/// the welcome carousel, then every setup page with the answers already saved filled in. Nothing is reset; leaving
+/// early keeps what was already set.
+struct ReplayOnboarding: View {
+    let client: APIClient
+    let finish: () -> Void
+    @State private var welcome = true
+    @State private var intro = true
+
+    var body: some View {
+        ZStack {
+            if intro {
+                WelcomeCarousel { withAnimation(.easeInOut(duration: 0.35)) { intro = false } }
+                    .transition(.opacity)
+            } else {
+                SetupView(client: client, firstRun: true, finish: finish)
+                    .transition(.opacity)
+            }
+        }
+        // Goodhour's first line waits for the welcome to go before it types.
+        .environment(\.tourHeld, welcome)
+        .overlay {
+            if welcome {
+                Welcome(newAccount: true) {
+                    withAnimation(.easeInOut(duration: 0.3)) { welcome = false }
+                }
+                .transition(.opacity)
+            }
+        }
+        .modifier(MotionReducedReader())
     }
 }
