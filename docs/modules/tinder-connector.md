@@ -49,3 +49,7 @@ The connector was built from public write-ups of the web API and was never run a
 | The body of a spent Super Like or Boost needs no reading (`match`, `super_likes.remaining`, `boost.expires_at` are ignored) | `super_like`, `boost` |
 | A like when no free likes are left still gives HTTP `200` (the body has `likes_remaining: 0` or `rate_limited_until`) | Such a like is reported as applied although Tinder dropped it |
 | One sync every 15 minutes does not trip Tinder's rate limits or bot detection | `SYNC_INTERVAL` |
+
+## Pacing and a refused chat
+
+On the real network, requests to Tinder go out at least `PACE_SECONDS` (1 s) apart plus up to as much again at random (`_pace`), because a first sync reads every chat in a row. On 2026-12-08 a first sync read ~25 chats and then got a `401` on one chat. A `401` on one chat's messages now asks for `/v2/profile`: if that still answers `200`, the connector raises `OneChatRefused`, which is transient, and `sync_matches` skips that chat until the next sync. If the profile is refused too, the session has ended and the usual auth failure follows.
