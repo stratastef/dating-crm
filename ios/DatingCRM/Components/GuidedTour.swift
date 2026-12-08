@@ -54,7 +54,7 @@ enum GuidedTour {
         Step(
             tab: .swipe, symbol: "rectangle.stack",
             title: "Swipe",
-            body: "With Copilot on, Goodhour suggests Like or Pass for each profile and says why. You make the call."),
+            body: "With Copilot, Goodhour suggests Like or Pass for each profile and says why. You make the call. Turn it on under Autopilot."),
         Step(
             tab: .you, symbol: "person.crop.circle",
             title: "You",
@@ -128,7 +128,8 @@ struct GuidedTourOverlay: View {
             let tabBar = CGRect(
                 x: 8, y: size.height - insets.bottom - 70, width: size.width - 16, height: insets.bottom + 70)
             let hole: CGRect? = waiting ? tabBar : target(in: size, origin: origin)
-            let cardOnTop = !waiting && (hole.map { $0.midY > size.height * 0.5 } ?? false)
+            // The card takes whichever side of the spotlight has more room, so it covers as little of it as it can.
+            let cardOnTop = !waiting && (hole.map { $0.minY - insets.top > tabBar.minY - $0.maxY } ?? false)
 
             ZStack(alignment: cardOnTop ? .top : .bottom) {
                 scrim(hole: hole, size: size)
@@ -258,11 +259,9 @@ struct GuidedTourCard: View {
         .padding(20)
         .clipped()
         .background {
-            // Glass on the background, not the content: glass would make the black Next capsule grey. The fill keeps
-            // the text at 4.5:1 over any screen.
-            RoundedRectangle(cornerRadius: 28)
-                .fill(Color(uiColor: .systemBackground).opacity(0.85))
-                .glassEffect(.regular, in: .rect(cornerRadius: 28))
+            // Clear glass, on a layer of its own behind the content: glass on the content would turn the black Next
+            // capsule grey.
+            Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 28))
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)

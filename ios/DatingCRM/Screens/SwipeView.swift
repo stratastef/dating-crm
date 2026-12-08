@@ -28,7 +28,7 @@ struct SwipeView: View {
     var body: some View {
         Group {
             if swiping == .off {
-                off.tourSpotlight(.swipe)
+                off
             } else if layout == .list {
                 list
             } else {
@@ -75,6 +75,7 @@ struct SwipeView: View {
             NavigationLink("Open Autopilot") { AutopilotView(client: client) }
                 .buttonStyle(.primaryCapsule)
                 .fontDesign(.default)
+                .tourSpotlight(.swipe)
         }
         .fontDesign(.serif)
     }
@@ -90,6 +91,7 @@ struct SwipeView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondaryText)
                     CandidateCard(candidate: candidate, enlarge: { enlarged = $0 }, answer: answer)
+                        .tourSpotlight(.swipe)
                 } else if loaded {
                     empty
                 }
