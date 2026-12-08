@@ -70,7 +70,9 @@ struct QueueView: View {
         .navigationDestination(for: Card.self) { card in
             CardDetailView(client: client, card: card) { _ in }
         }
-        .refreshable { await review.load() }
+        // In its own task: a refresh's task ends when the view updates under it, which cancelled the load and
+        // left the spinner stuck.
+        .refreshable { await Task { await review.load() }.value }
         .task { await review.load() }
         .toast($toast)
         .haptic(haptic)
@@ -94,39 +96,46 @@ private struct PhotoCard<Plate: View>: View {
     @ViewBuilder let plate: Plate
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            face
-            VStack(alignment: .leading, spacing: 10) { plate }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background {
-                    // The fill keeps the plate's text at 4.5:1 over any photo, so plates use `.primary` text only.
-                    // Glass on the background, not the content: glass would make the black Send capsule grey.
-                    RoundedRectangle(cornerRadius: 24)
-                        .fill(Color(uiColor: .systemBackground).opacity(0.72))
-                        .glassEffect(.regular, in: .rect(cornerRadius: 24))
-                }
-                .padding(10)
-        }
-        .background { FacePhoto(name: name, photo: photo) }
-        .clipShape(.rect(cornerRadius: 30))
+        VStack(alignment: .leading, spacing: 10) { plate }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background {
+                // The fill keeps the plate's text at 4.5:1 over any photo, so plates use `.primary` text only.
+                // Glass on the background, not the content: glass would make the black Send capsule grey.
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(Color(uiColor: .systemBackground).opacity(0.72))
+                    .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            }
+            .padding(10)
+            .padding(.top, 200)  // the face shows above the plate
+            .background { FacePhoto(name: name, photo: photo) }
+            .clipShape(.rect(cornerRadius: 30))
+            // Over the face only, so the plate's buttons and the draft keep their own taps.
+            .overlay(alignment: .top) { face }
     }
 
     /// The face above the plate, as a tap target that opens the profile.
     @ViewBuilder private var face: some View {
-        let area = Color.clear.frame(height: 200).contentShape(.rect)
         if let card {
-            NavigationLink(value: card) { area }
+            NavigationLink(value: card) { FaceTarget() }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(name)'s profile")
                 .accessibilityHint("Opens the card")
         } else if let open {
-            Button(action: open) { area }
+            Button(action: open) { FaceTarget() }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(name)'s profile")
-        } else {
-            area.accessibilityHidden(true)
         }
+    }
+}
+
+/// The tappable area over a `PhotoCard`'s face: clear, the height of the face above the plate.
+private struct FaceTarget: View {
+    var body: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 200)
+            .contentShape(.rect)
     }
 }
 
