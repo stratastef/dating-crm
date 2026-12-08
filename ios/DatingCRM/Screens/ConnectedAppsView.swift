@@ -6,6 +6,7 @@ struct ConnectedAppsView: View {
     let client: APIClient
 
     @State private var apps: [ConnectedApp] = []
+    @State private var loaded = false
     @State private var error: String?
     @State private var connecting: ConnectedApp?
     @State private var choosingCopilotOnly: ConnectedApp?
@@ -15,6 +16,9 @@ struct ConnectedAppsView: View {
         List {
             if let error {
                 ErrorRow(text: error, retry: load)
+            }
+            if !loaded && error == nil {
+                SkeletonRows(kind: .text, count: 3)
             }
             ForEach(apps) { app in
                 row(app)
@@ -87,11 +91,15 @@ struct ConnectedAppsView: View {
         case .broken:
             // A broken connector waits on the user, so it takes the accent.
             Label(brokenText(app.alert, name: name), systemImage: "exclamationmark.triangle").foregroundStyle(.accent)
+            if let detail = app.alert?.error {
+                // What the app answered (status and URL), so a refusal can be told apart from a ban.
+                explanation(detail)
+            }
             explanation("Reconnecting does not resume autopilot. Resume it under Autopilot.")
         case .copilotOnly:
             explanation("Copilot only. The app drafts and you copy. Connect to sync and send again.")
         case .notConnected:
-            explanation("Not connected. Paste a session token to sync matches and send from here.")
+            explanation("Not connected. Connect to sync matches and send from here.")
         case .noConnector:
             explanation("No connector yet. The app drafts for \(name) and you copy each message into \(name).")
         }
@@ -119,6 +127,7 @@ struct ConnectedAppsView: View {
         do {
             try await action()
             apps = try await client.connectedApps()
+            loaded = true
             error = nil
         } catch {
             self.error = error.localizedDescription

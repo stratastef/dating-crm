@@ -14,24 +14,49 @@ struct TodayView: View {
     @State private var rating: Card?
     @State private var timeZoneSent = false
     @State private var scrolled: CGFloat = 0
-    @State private var settingUp = false
+    /// Setup open over Today, on the page of the row tapped.
+    @State private var settingUp: SetupOpening?
     @State private var toast: Toast?
+    /// The number shown while the count rolls up from 0; nil the rest of the time.
+    @State private var rolling: Int?
+    /// The count has rolled up in this launch (`CountUp.rolled`), so it shows as it is.
+    @State private var rolled = CountUp.rolled
+    /// When the color field began to swirl in this launch, if it has.
+    @State private var swirled = CountUp.swirled
+    /// When something on Today last changed (the count, the hot leads, a date today), so the field swells with it.
+    @State private var changed: Date?
+    /// This launch's greeting, once Today's first load picked it.
+    @State private var greeting = Greeting.current
     @Environment(\.motionReduced) private var motionReduced
     @Environment(\.todayLoaded) private var todayLoaded
+    @Environment(\.splashShowing) private var splashShowing
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                Counter(review: today?.review ?? ReviewSummary(), action: openReview)
+                // The greeting is Today's header: the time of day at once, its line once the first load picked it.
+                GreetingRow(opener: greeting?.opener ?? Greeting.openerNow, line: greeting?.line)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                Counter(review: today?.review ?? ReviewSummary(), shown: shownCount, action: openReview)
+                    .tourSpotlight(.today)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 if let setup = today?.setup {
-                    FinishSetupRow(stepsLeft: setup.stepsLeft) { settingUp = true } dismiss: {
+                    FinishSetupCard(client: client, stepsLeft: setup.stepsLeft) { settingUp = SetupOpening(start: $0) } dismiss: {
                         Task { await dismissSetup() }
                     }
+                    // The card's edge 6 pt in, so its 14 pt padding puts the ring on the screen's 20 pt margin. A
+                    // card has no divider of its own.
+                    .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
                 if let error {
                     ErrorRow(text: error) { await load() }
+                }
+                if today == nil && error == nil {
+                    SkeletonRows(kind: .card, count: 4)
                 }
                 if let today {
                     if today.isEmpty {
@@ -51,7 +76,9 @@ struct TodayView: View {
             .onScrollGeometryChange(for: CGFloat.self) { min(max($0.contentOffset.y + $0.contentInsets.top, 0), 500) } action: {
                 scrolled = $1
             }
+            // The title stays for the back button and VoiceOver; the greeting stands in for it on screen.
             .navigationTitle("Today")
+            .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: Card.self) { card in
                 CardDetailView(client: client, card: card) { _ in }
             }
@@ -60,8 +87,8 @@ struct TodayView: View {
                     Task { await rate(card, stars, note) }
                 }
             }
-            .fullScreenCover(isPresented: $settingUp, onDismiss: { Task { await load() } }) {
-                SetupView(client: client) { settingUp = false }
+            .fullScreenCover(item: $settingUp, onDismiss: { Task { await load() } }) { opening in
+                SetupView(client: client, start: opening.start) { settingUp = nil }
             }
             .toast($toast)
             .refreshable { await load() }
@@ -69,7 +96,40 @@ struct TodayView: View {
                 await load()
                 todayLoaded()
             }
+            // Once per launch, when the splash has gone and Today has its data; never on a tab switch or a resume.
+            .task(id: today != nil && !splashShowing) { await countUp() }
+            // A soft tap for each step up while the count rolls, and none when a reload changes it.
+            .haptic(.count, trigger: rolling) { old, new in
+                if let old, let new { new > old } else { false }
+            }
         }
+    }
+
+    /// The count as Today shows it: 0 until it rolls up in this launch, then each step, then the live count.
+    private var shownCount: Int {
+        let count = today?.review.count ?? 0
+        if motionReduced || count == 0 { return count }
+        return rolling ?? (rolled ? count : 0)
+    }
+
+    /// Rolls the count up from 0, a step at a time, as the color field swells and drifts. Once per launch.
+    private func countUp() async {
+        guard let target = today?.review.count, !splashShowing, !CountUp.rolled else { return }
+        CountUp.rolled = true
+        guard !motionReduced, target > 0 else {
+            rolled = true
+            return
+        }
+        rolling = 0
+        rolled = true
+        CountUp.swirled = .now
+        swirled = CountUp.swirled
+        for value in CountUp.steps(to: target) {
+            try? await Task.sleep(for: CountUp.step)
+            if Task.isCancelled { break }
+            rolling = value
+        }
+        rolling = nil
     }
 
     private func dismissSetup() async {
@@ -94,8 +154,20 @@ struct TodayView: View {
         return ZStack(alignment: .top) {
             Color(uiColor: .systemBackground)
             if !motionReduced {
-                ColorField()
+                ColorField(
+                    start: [swirled, changed].compactMap { $0 }.max(),
+                    part: Greeting.part(hour: Calendar.current.component(.hour, from: .now)),
+                    hot: today?.review.hot ?? 0,
+                    live: scrolled < 300
+                )
                     .frame(height: 360)
+                    // Fade out over the lower part, so the field never ends in a seam above the rows below.
+                    .mask {
+                        LinearGradient(
+                            stops: [.init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    }
                     .opacity(count >= 3 ? 1 : count > 0 ? 0.55 : 0)
                     .offset(y: -scrolled)
                     .animation(.easeInOut(duration: 1.2), value: count)
@@ -135,7 +207,12 @@ struct TodayView: View {
         }
         do {
             let loaded = try await client.today()
-            withAnimation(motionReduced ? .easeInOut : .smooth) { today = loaded }
+            // A reload that changes what Today says swells the field, as the launch does (not the first load).
+            if let before = today, Pulse(before) != Pulse(loaded) { changed = .now }
+            withAnimation(motionReduced ? .easeInOut : .smooth) {
+                today = loaded
+                greeting = Greeting.forLaunch(today: loaded)
+            }
             reviewCount = loaded.review.count
             error = nil
         } catch {
@@ -156,30 +233,73 @@ struct TodayView: View {
     }
 }
 
+/// Today's count rolling up from 0 once per launch: one step a beat, each with a soft tap, at most 12 steps.
+enum CountUp {
+    static let step: Duration = .milliseconds(85)
+    static let maxSteps = 12
+    /// True once the count has rolled up, or had nothing to roll, in this launch. It lives as long as the process, so
+    /// neither a tab switch nor a resume rolls it again.
+    @MainActor static var rolled = false
+    /// When the color field began to swirl in this launch.
+    @MainActor static var swirled: Date?
+
+    /// The numbers shown on the way up to `target`, ending at it: every number up to 12, then 12 even steps.
+    static func steps(to target: Int) -> [Int] {
+        guard target > 0 else { return [] }
+        let count = min(target, maxSteps)
+        return (1...count).map { ($0 * target + count - 1) / count }
+    }
+}
+
 /// The review summary row: how many items wait in Review, large and rolling, and how many are hot leads.
 private struct Counter: View {
     let review: ReviewSummary
+    /// The number to show: the count, or a step of it rolling up.
+    let shown: Int
     let action: () -> Void
 
     @Environment(\.motionReduced) private var motionReduced
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 76
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 64
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(review.count, format: .number)
-                    .font(.system(size: size, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(.accent)
-                    .contentTransition(motionReduced ? .opacity : .numericText(value: Double(review.count)))
-                Text(title).font(.title3.weight(.semibold))
-                Text(subtitle).foregroundStyle(.secondaryText)
+            // The number beside its words, on one baseline, so the two read as one statement ("6 replies wait for
+            // you") and the number never crowds the line under it. Stacked when they don't fit side by side.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                    number
+                    words
+                }
+                VStack(alignment: .leading, spacing: Space.s) {
+                    number
+                    words
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // The same gap below the count as between the greeting and the count, so the header reads as one block.
+            .padding(.bottom, Space.l)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens Review")
+    }
+
+    private var number: some View {
+        Text(shown, format: .number)
+            .font(.display(size: size))
+            .monospacedDigit()
+            .foregroundStyle(.accent)
+            .contentTransition(motionReduced ? .opacity : .numericText(value: Double(shown)))
+            .animation(.snappy(duration: 0.15), value: shown)
+            .accessibilityLabel(Text(review.count, format: .number))
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.title3.weight(.semibold))
+            Text(subtitle).font(.subheadline).foregroundStyle(.secondaryText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var title: String {
@@ -199,48 +319,81 @@ private struct Counter: View {
     }
 }
 
-/// "Finish setup" under the count: how many steps are left, opening setup on them, and a button to hide it.
-private struct FinishSetupRow: View {
-    let stepsLeft: Int
-    let open: () -> Void
-    let dismiss: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button(action: open) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Finish setup").font(.headline)
-                    Text(stepsLeft == 1 ? "1 step left" : "\(stepsLeft) steps left")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondaryText)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
-            }
-            Button(action: dismiss) {
-                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(.rect)
-            }
-            .accessibilityLabel("Hide Finish setup")
-        }
-        // Two buttons in one row: plain, so each takes only its own taps.
-        .buttonStyle(.plain)
+/// Indigo, amber and pink, fading into the page. For 1.8 s from `start` (Today's count rolling up at launch) the
+/// field swells and its middle drifts, then settles back where it was. Coming back to it later shows it at rest.
+/// What a reload has to change for the field to swell: the count, the hot leads, the dates today.
+private struct Pulse: Equatable {
+    let count, hot, dates: Int
+    init(_ today: Today) {
+        count = today.review.count
+        hot = today.review.hot
+        dates = today.today.filter { $0.kind == .date }.count
     }
 }
 
-/// Indigo, amber and pink, fading into the page.
+/// The color field, alive: it breathes slowly while Today is on screen, swells for 1.8 s from `start` (the launch,
+/// or a reload that changed something), warms toward pink with hot leads, and takes the part of the day's colors.
+/// The top row never moves or changes, because the greeting sits on it and needs 4.5:1.
 private struct ColorField: View {
+    let start: Date?
+    let part: Greeting.Part
+    let hot: Int
+    /// On screen and near the top; off, the field holds still and draws nothing new.
+    let live: Bool
+
+    @State private var visible = false
+    private static let duration = 1.8
+    /// One slow breath, in seconds.
+    private static let breath = 14.0
+
     var body: some View {
-        let page = Color(uiColor: .systemBackground)
-        MeshGradient(
-            width: 3, height: 3,
-            points: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [0.4, 0.45], [1, 0.55], [0, 1], [0.5, 1], [1, 1]],
-            colors: [
-                .accent.opacity(0.55), .accent.opacity(0.35), Color(red: 0.96, green: 0.62, blue: 0.04).opacity(0.35),
-                Color(red: 0.93, green: 0.28, blue: 0.6).opacity(0.2), .accent.opacity(0.12), Color(red: 0.96, green: 0.62, blue: 0.04).opacity(0.15),
-                page, page, page,
-            ]
-        )
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !(visible && live))) { context in
+            let progress = start.map { min(max(context.date.timeIntervalSince($0) / Self.duration, 0), 1) } ?? 1
+            let breathing = sin(context.date.timeIntervalSinceReferenceDate / Self.breath * 2 * .pi)
+            mesh(wave: sin(progress * .pi), breathing: breathing)
+        }
         .accessibilityHidden(true)
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .animation(.easeInOut(duration: 1.2), value: hot)
+        .animation(.easeInOut(duration: 2), value: part)
+    }
+
+    /// The field at `wave`, 0 at rest to 1 at the height of the swell, with `breathing` (-1 to 1) on top.
+    private func mesh(wave: Double, breathing: Double) -> some View {
+        let page = Color(uiColor: .systemBackground)
+        let tone = Self.tone(part)
+        let drift = Float(wave) + 0.12 * Float(breathing)
+        let sway = Float(0.04 * breathing)
+        let glow = (1 + 0.5 * wave + 0.08 * breathing) * tone.glow
+        let heat = min(Double(hot), 3) / 3
+        let points: [SIMD2<Float>] = [
+            [0, 0], [0.5, 0], [1, 0],
+            [0, 0.5 - 0.1 * drift], [0.4 + 0.22 * drift + sway, 0.45 + 0.12 * drift], [1, 0.55 + 0.1 * drift - sway],
+            [0, 1], [0.5, 1], [1, 1],
+        ]
+        let colors: [Color] = [
+            .accent.opacity(0.55), .accent.opacity(0.35), Self.amber.opacity(0.35),
+            Self.pink.opacity((0.2 + 0.2 * wave + 0.12 * heat) * tone.pink),
+            .accent.opacity(0.12 * glow),
+            Self.amber.opacity(0.15 * glow * tone.amber),
+            page, page, page,
+        ]
+        return MeshGradient(width: 3, height: 3, points: points, colors: colors)
+    }
+
+    private static let amber = Color(red: 0.96, green: 0.62, blue: 0.04)
+    private static let pink = Color(red: 0.93, green: 0.28, blue: 0.6)
+
+    /// The part of the day's mix: amber in the morning, pink in the evening, all of it dimmer late at night.
+    static func tone(_ part: Greeting.Part) -> (amber: Double, pink: Double, glow: Double) {
+        switch part {
+        case .earlyMorning: (1.5, 0.7, 0.9)
+        case .morning: (1.4, 0.8, 1)
+        case .afternoon: (1, 1, 1)
+        case .evening: (0.8, 1.4, 1)
+        case .lateNight: (0.6, 1.1, 0.75)
+        }
     }
 }
 

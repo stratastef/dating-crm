@@ -7,4 +7,7 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED
 ENV OPENSSL_armcap=0
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
+# The embedding model for moments (app/embeddings.py, MODEL), baked into the image so no container downloads it.
+ENV FASTEMBED_CACHE_PATH=/opt/models
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"
 COPY . .

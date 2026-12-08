@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The date's rating as one list section: 1 to 5, each with a short anchor so a rating means the same thing each
 /// time, 4 and 5 marked as a good date. Nothing is selected while `rating` is nil. The rating sheet and the card's
-/// Details tab use it.
+/// Details page use it.
 struct RatingPicker: View {
     let title: String
     @Binding var rating: Int?
@@ -43,7 +43,7 @@ struct RatingPicker: View {
                 }
                 .accessibilityLabel("\(value), \(Self.anchors[value] ?? "")\(value >= 4 ? ", good date" : "")")
                 .accessibilityAddTraits(rating == value ? .isSelected : [])
-                .sensoryFeedback(.tick, trigger: taps[value])
+                .haptic(.tick, trigger: taps[value])
             }
         } header: {
             Text(title).foregroundStyle(Color.primary)

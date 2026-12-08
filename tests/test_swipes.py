@@ -69,31 +69,41 @@ def user_id(db):
     return user_id
 
 
-def test_read_candidates_returns_each_profile_with_its_bio_photos_age_and_distance(db, user_id, tinder):
+def test_read_candidates_returns_each_profile_with_its_bio_photos_age_distance_and_details(db, user_id, tinder):
     candidates = call(db, user_id, TinderConnector(), "read_candidates")
     born_on_new_year = date.today().year  # every fixture birthday is January 1st
 
+    def profile(bio: str, born: int, distance_mi: int) -> dict:  # the fixtures list no job, school or city
+        return {"bio": bio, "age": born_on_new_year - born, "job": None, "school": None, "city": None,
+                "distance_mi": distance_mi}
+
+    dana_bio, eve_bio = "Coffee first. I smoke a pack a day and love it.", "Climber. Looking for someone to share long hikes with."
     assert candidates == [
         {
             "id": DANA,
             "name": "Dana",
-            "bio": "Coffee first. I smoke a pack a day and love it.",
+            "bio": dana_bio,
             "photos": ["https://images-ssl.gotinder.com/5f00000000000000000000d4/p-d4-1.jpg"],
             "age": born_on_new_year - 1994,
             "distance_mi": 3,
+            "profile": profile(dana_bio, 1994, 3),
         },
         {
             "id": EVE,
             "name": "Eve",
-            "bio": "Climber. Looking for someone to share long hikes with.",
+            "bio": eve_bio,
             "photos": [
                 "https://images-ssl.gotinder.com/5f00000000000000000000e5/p-e5-1.jpg",
                 "https://images-ssl.gotinder.com/5f00000000000000000000e5/p-e5-2.jpg",
             ],
             "age": born_on_new_year - 1996,
             "distance_mi": 5,
+            "profile": profile(eve_bio, 1996, 5),
         },
-        {"id": FAY, "name": "Fay", "bio": "", "photos": [], "age": born_on_new_year - 1993, "distance_mi": 8},
+        {
+            "id": FAY, "name": "Fay", "bio": "", "photos": [], "age": born_on_new_year - 1993, "distance_mi": 8,
+            "profile": profile("", 1993, 8),
+        },
     ]
 
 

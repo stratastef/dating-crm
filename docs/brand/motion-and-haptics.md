@@ -1,6 +1,6 @@
 # Motion and haptics
 
-Notes for the iOS app: the animated splash and a haptics map for the whole app. Nothing here is built yet. The app has no haptics today (no `sensoryFeedback` or feedback generators on the redesign branch), and `ios/DatingCRM/Components/Motion.swift` already reads Reduce Motion.
+Notes for the iOS app: the animated splash, the welcome, Today's count-up and a haptics map for the whole app. All of it is built; `docs/modules/ios-app-shell.md` ("Splash and haptics") lists where each haptic plays in the code.
 
 ## Animated splash
 
@@ -12,11 +12,12 @@ The design is the "Animated splash" artboard on the brand canvas.
   - 120–640 ms: the ring draws clockwise from just past one o'clock. Use `trim(from:to:)` on the arc, eased in and out.
   - 560–920 ms: the dot lands at one o'clock, scaling to 1.18 and settling at 1. Use a spring with about 0.55 damping.
   - 760–1080 ms: the wordmark rises 8 pt and fades in.
-  - About 1.2 s: crossfade to Today.
-- **Never longer than the load.** If the session check and Today's data are ready by the time the dot lands (about 0.9 s), cut to Today then. The splash never makes anyone wait.
+  - 1080–1680 ms: the finished mark holds, so the wordmark reads.
+  - From 1680 ms: a 450 ms crossfade to Today. The clock starts when the app is active, not while the launch screen still shows.
+- **Never longer than the load.** If the session check and Today's data are ready before the wordmark has risen (1080 ms), let the animation finish and hold, then fade to Today. Cutting at the dot's landing (0.9 s) left the wordmark half risen. The splash never makes anyone wait.
 - **Dark mode:** white ring, `#A5B4FC` dot, on black.
-- **Reduce Motion and Low Power Mode:** one 300 ms fade of the finished mark, the same rule as ADR 0009's motion.
-- **No haptic on launch.** It would fire on every cold start and mean nothing.
+- **Reduce Motion and Low Power Mode:** the finished mark holds for 600 ms (leaving at once read as a flicker), then one 300 ms fade, the same rule as ADR 0009's motion.
+- **The hour on launch** (Stefan, 2026-12-08). Six light taps rise under the ring, and the full tap lands with the dot. With motion reduced, one soft tap. It follows the iPhone's System Haptics switch, and the in-app Haptics switch once that ships.
 
 ## Haptics
 
@@ -28,11 +29,11 @@ Duolingo answers every answer at once with the same cue each time: a sound, a co
 2. **Causal.** A haptic answers something the user just did, or something happening on the screen they are looking at. This follows Apple's guidance on [playing haptics](https://developer.apple.com/design/human-interface-guidelines/playing-haptics). Never for autopilot work in the background.
 3. **Always paired with a visible change.** A haptic never stands alone.
 4. **Celebrate outcomes, not activity.** The big pattern is kept for a date set and a good date rated. Duolingo's engagement loops stay out: no streaks, no haptic nudges, nothing that pulls the user back (voice rule 5 in [README.md](README.md)).
-5. **Quiet by default.** Scrolling, tab switches, navigation and the splash stay silent.
+5. **Quiet by default.** Scrolling, tab switches, navigation stay silent. The splash plays the hour, the one exception, as the brand moment of every launch.
 
 ### The vocabulary
 
-Seven system haptics and one custom pattern. Every place in the app uses one of these.
+Eight system haptics and one custom pattern. Every place in the app uses one of these.
 
 | Name | SwiftUI | Meaning |
 | --- | --- | --- |
@@ -43,7 +44,8 @@ Seven system haptics and one custom pattern. Every place in the app uses one of 
 | done | `.success` | The thing finished: sign-in code accepted, the last waiting item cleared |
 | alert | `.warning` | Needs you now, on the screen you're on: a handover fires in the open chat |
 | fail | `.error` | Something failed: send failed, a connector signed out, wrong code, AI budget reached |
-| hour | Core Haptics, `HourRing.ahap` | The brand moment: a date set, a good date rated |
+| count | `.impact(flexibility: .soft, intensity: 0.7)` | A number counting up on screen: Today's count rolling up as the app opens |
+| hour | Core Haptics, `HourRing.ahap` | The brand moment: a date set, a good date rated, and once at the welcome after the account is created |
 
 **The hour pattern** traces the mark:
 - Six light transients over about 360 ms, rising in intensity from 0.3 to 0.6 at sharpness 0.4: the ring drawing.
@@ -55,6 +57,8 @@ Seven system haptics and one custom pattern. Every place in the app uses one of 
 | Screen | Moment | Haptic |
 | --- | --- | --- |
 | Sign in | Code accepted | done |
+| Welcome | The sign-in created the account | hour, with the welcome animation |
+| Today | The count rolls up from 0 once per launch (not on a resume or tab switch) | count, one per step, 12 at most |
 | Sign in | Wrong or expired code | fail |
 | Today | The counter reaches zero because the user cleared the last item | done |
 | Review | Send a draft | press |
@@ -80,11 +84,15 @@ Seven system haptics and one custom pattern. Every place in the app uses one of 
 | You | Pause all off | press |
 | You | Change an autonomy level | tick |
 | Anywhere | Send failed, connector signed out, AI budget reached | fail |
-| Splash | Any | none |
+| Splash | Cold launch | the hour (soft tap with motion reduced) |
 
 ### Building it
 
 - **System haptics:** use SwiftUI's `.sensoryFeedback(_:trigger:)` on the view that changes, triggered by the state the user sees change. Don't wait for the server response. The exceptions are done and fail on sign in, which follow the server's answer.
 - **Custom pattern:** the hour pattern is the only one that needs Core Haptics. Use one small helper that loads `HourRing.ahap` into a `CHHapticEngine`, restarts the engine after a reset, and does nothing when `CHHapticEngine.capabilitiesForHardware().supportsHaptics` is false.
-- **Settings:** system haptics follow the iPhone's System Haptics switch. Optionally, add a Haptics switch under You, on by default, read by every `sensoryFeedback` through its condition closure. Check on a device whether the custom pattern honors the system switch.
+- **Settings:** a Haptics switch under You, on by default, kept on the phone. Every haptic goes through `.haptic` or `HourRing.play`, which read it. The iPhone's System Haptics and Vibration switches still win. Check on a device whether the custom pattern honors the system switch.
 - **Testing:** the Simulator plays no haptics. Check the map on a real iPhone. Each row in the table above is one manual check.
+
+## Setup
+
+Setup has its own three feels (`SetupHaptics`, owner's ask on 2026-12-08): a very light impact (intensity 0.3) for each letter of Goodhour's line and the question as they type out, a tick for each choice, and a medium impact on Continue, Skip and Finish later, so moving on feels firmer than choosing. Go to Today on the last page plays the hour. Reduce Motion shows the text at once, with no letter ticks.

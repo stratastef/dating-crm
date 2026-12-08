@@ -22,11 +22,15 @@ struct PipelineView: View {
                 if let error {
                     ErrorRow(text: error) { await load() }
                 }
+                if !loaded && error == nil {
+                    SkeletonRows(kind: .card, count: 6)
+                }
                 // One ForEach for headers and cards, so a card that changes group is the same row, and moves.
                 ForEach(rows) { row in
                     switch row {
                     case .header(let group, let count):
                         header(group, count: count)
+                            .tourSpotlight(.pipeline, active: group.group == groups.first?.group)
                     case .card(let card, _):
                         NavigationLink(value: card) {
                             CardRow(card: card) { PipelineStatus(card: card) { rating = card } }

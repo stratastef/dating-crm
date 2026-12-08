@@ -10,10 +10,10 @@ from pydantic import BaseModel, Field, computed_field, field_validator
 from sqlalchemy import Connection, Row, text
 from sqlalchemy.exc import IntegrityError
 
-from app import calendar, handover, tombstones
+from app import calendar, handover, moments, tombstones
 from app.auth import CurrentUser, Db
 from app.autopilot import autopilot_allowed
-from app.card_lookup import own_card
+from app.card_lookup import is_video, own_card
 from app.drafts import DRAFT_COLUMNS, PLANNED, SCHEDULED, Draft, present
 from app.jobs import enqueue, handler
 from app.review import is_hot_lead
@@ -27,7 +27,7 @@ Stage = Literal["matched", "chatting", "number_swapped", "date_set", "dated", "s
 CARD_COLUMNS = (
     "id, app, external_id, name, stage, stage_changed_at, notes, next_action, due_date, created_at,"
     " stalled_at IS NOT NULL AS stalled, date_rating, date_note, handover, handover_suggestions,"
-    " led_to_date, ai_disclosed, topic"
+    " led_to_date, ai_disclosed, topic, profile"
 )
 
 # Only cards in these stages can be Stalled. Stalled is a flag (`cards.stalled_at`), not a stage.
@@ -63,6 +63,26 @@ class LastMessage(BaseModel):
     sender: str  # `me` or `them`
     body: str  # the first 100 characters
     sent_at: datetime
+
+
+class Prompt(BaseModel):
+    question: str
+    answer: str
+
+
+class MatchProfile(BaseModel):
+    """What the dating app shows about the match, as the last sync read it. Every field may be missing: the app
+    did not say, or the card was made by hand or from a screenshot."""
+
+    bio: str = ""
+    age: int | None = None
+    distance_mi: int | None = None
+    job: str | None = None
+    school: str | None = None
+    city: str | None = None
+    # Short facts the app lists, as it words them: "5'7\"", "Never smokes", "Dog person".
+    facts: list[str] = []
+    prompts: list[Prompt] = []
 
 
 class Card(BaseModel):
@@ -101,6 +121,8 @@ class Card(BaseModel):
     # The user's scheduled send: their draft that goes out at the `send_at` they chose; null when none.
     scheduled_send: Draft | None
     lead_photo_url: str | None  # the first photo attached to the card; null when unknown
+    photos: list[str]  # every photo and profile video (`is_video()`) attached to the card, in order
+    profile: MatchProfile  # the match's own profile on the dating app (bio, prompts, details)
     # Where the Pipeline lists the card, and why: see `app/pipeline.py`.
     pipeline_group: str  # a `Group`: `waiting_for_you`, `handled_by_autopilot`, ...
     reason: str | None  # a `Reason` when the card is Waiting for you, else null
@@ -158,15 +180,14 @@ def summarize(db: Connection, user_id: int, cards: Sequence[Row]) -> list[Card]:
             planned[draft.card_id] = draft
         else:
             drafts.setdefault(draft.card_id, []).append(draft)
-    lead_photos = dict(
-        db.execute(
-            text(
-                "SELECT DISTINCT ON (card_id) card_id, url FROM card_photos"
-                " WHERE user_id = :user_id AND card_id = ANY(:ids) ORDER BY card_id, id"
-            ),
-            params,
-        ).all()
-    )
+    photos: dict[int, list[str]] = {}
+    for row in db.execute(
+        text(
+            "SELECT card_id, url FROM card_photos WHERE user_id = :user_id AND card_id = ANY(:ids) ORDER BY card_id, id"
+        ),
+        params,
+    ):
+        photos.setdefault(row.card_id, []).append(row.url)
     # shortcut: one hot-lead query per card, like the review queue. Fold `is_hot_lead()` into one query over
     # all the ids if a Pipeline of a few hundred cards gets slow.
     summaries = [
@@ -178,7 +199,8 @@ def summarize(db: Connection, user_id: int, cards: Sequence[Row]) -> list[Card]:
             "drafts": drafts.get(card.id, []),
             "planned_send": planned.get(card.id),
             "scheduled_send": scheduled.get(card.id),
-            "lead_photo_url": lead_photos.get(card.id),
+            "lead_photo_url": next((url for url in photos.get(card.id, []) if not is_video(url)), None),
+            "photos": photos.get(card.id, []),
         }
         for card in cards
     ]
@@ -245,6 +267,28 @@ def upsert_card(
     if card.created and opener:
         _queue_reply(db, user_id, card.id)
     return card.id
+
+
+def store_profile(db: Connection, user_id: int, card_id: int, profile: dict, photos: list[str]) -> None:
+    """Keep what the dating app shows about a synced match: replace the card's profile with `profile` (the
+    `MatchProfile` fields) and add the photo URLs the card does not have yet, in the app's order."""
+    db.execute(
+        text("UPDATE cards SET profile = CAST(:profile AS jsonb) WHERE id = :card_id AND user_id = :user_id"),
+        {"profile": MatchProfile.model_validate(profile).model_dump_json(), "card_id": card_id, "user_id": user_id},
+    )
+    from app.lookalikes import queue_vibe  # imported here: app.lookalikes reaches modules that import this one
+    from app.reads import queue_read
+
+    queue_read(db, user_id, card_id)  # a first read sees the photos; it queues the vibe when done
+    queue_vibe(db, user_id, card_id)  # the profile alone, until then
+    for url in photos:
+        db.execute(
+            text(
+                "INSERT INTO card_photos (user_id, card_id, url) VALUES (:user_id, :card_id, :url)"
+                " ON CONFLICT (card_id, url) DO NOTHING"
+            ),
+            {"user_id": user_id, "card_id": card_id, "url": url},
+        )
 
 
 def has_message(db: Connection, user_id: int, card_id: int, external_id: str) -> bool:
@@ -409,8 +453,8 @@ def insert_message(
     stored through this function, so those effects are in one place:
 
     - from either side: autopilot's planned send to the match is dropped;
-    - from `me`: the style profile is rewritten from the user's own messages, a pending handover ends, and the
-      card's copied drafts older than the message are `sent`;
+    - from `me`: the style profile is rewritten from the user's own messages, the card is cut into moments again
+      (`app/moments.py`), a pending handover ends, and the card's copied drafts older than the message are `sent`;
     - from `them`: Stalled is cleared, the handover trigger runs, and chat autopilot is asked to reply.
 
     Returns the stored message, or None when the user has no such card. `sent_at` defaults to now. A message
@@ -447,6 +491,7 @@ def insert_message(
     drop_planned_sends(db, user_id, card_id)
     if sender == "me":
         queue_profile(db, user_id)
+        moments.queue_card(db, user_id, card_id)  # the reply is a new moment to learn from
         handover.answered(db, user_id, card_id)
         # The user pasted what they copied: a copied draft older than this message is sent (ADR 0003).
         db.execute(

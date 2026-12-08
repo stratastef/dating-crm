@@ -13,6 +13,10 @@ struct DashboardView: View {
             if let error {
                 ErrorRow(text: error) { await load() }
             }
+            if dashboard == nil && error == nil {
+                SkeletonHeadline()
+                SkeletonRows(kind: .link, count: 5)
+            }
             if let dashboard {
                 DashboardHeadline(dashboard: dashboard)
                 if dashboard.weeks.isEmpty {

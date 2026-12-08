@@ -1,6 +1,6 @@
 # Deploy
 
-The API runs on the VPS `74.208.250.12` at <https://crm.mithrandir.one>. The `deploy` job in `.github/workflows/ci.yml` runs on every push to `main` once `test`, `lint` and `stack` pass:
+The API runs on a VPS at <https://crm.mithrandir.one>. The `deploy` job in `.github/workflows/ci.yml` runs on every push to `main` once `test`, `lint` and `stack` pass:
 
 1. Builds the image and pushes it to `ghcr.io/stratastef/dating-crm:<commit sha>`.
 2. Copies `compose.yaml` and `compose.prod.yaml` to `/opt/dating-crm/` on the VPS and writes `/opt/dating-crm/.env` from the `PRODUCTION_ENV` secret, plus `COMPOSE_FILE` and `IMAGE_TAG`.
@@ -8,6 +8,8 @@ The API runs on the VPS `74.208.250.12` at <https://crm.mithrandir.one>. The `de
 4. Fails unless `GET https://crm.mithrandir.one/health` returns 200 within about a minute.
 
 To roll back, open an older successful run of the CI workflow and re-run its `deploy` job.
+
+Backups run nightly on the VPS: see [backups.md](backups.md).
 
 ## The VPS is shared
 
@@ -30,17 +32,18 @@ The VPS also runs the `vmte` project (`/opt/vmte`, deployed by another developer
 
 ## One-time setup
 
-- DNS at Namecheap: an `A` record for `crm.mithrandir.one` pointing at `74.208.250.12`.
+- DNS at Namecheap: an `A` record for `crm.mithrandir.one` pointing at the VPS.
+- The `DEPLOY_HOST` secret: the SSH target, `<user>@<host>`. The `DEPLOY_KNOWN_HOSTS` secret: the VPS's `known_hosts` line, from `ssh-keyscan -t ed25519 <host>`, checked against the fingerprint the VPS prints with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Both are secrets so the address stays out of this public repo and its public Actions logs.
 - The `deploy` user on the VPS is in the `docker` group, so its key is root-equivalent on the whole host, vmte included. Its password is locked; it logs in only with the key in `/home/deploy/.ssh/authorized_keys`.
 - The deploy key pair. Generate it on your computer, give the public half to the VPS and the private half to GitHub:
 
   ```sh
   ssh-keygen -t ed25519 -N '' -C dating-crm-deploy -f ~/.ssh/dating_crm_deploy
-  ssh root@74.208.250.12 'cat >> /home/deploy/.ssh/authorized_keys' < ~/.ssh/dating_crm_deploy.pub
-  gh secret set DEPLOY_SSH_KEY --repo stratastef/dating-crm < ~/.ssh/dating_crm_deploy
+  ssh <admin>@<host> 'cat >> /home/deploy/.ssh/authorized_keys' < ~/.ssh/dating_crm_deploy.pub
+  gh secret set DEPLOY_SSH_KEY --repo stratastef/goodhour < ~/.ssh/dating_crm_deploy
   ```
 
-- The `PRODUCTION_ENV` secret: the server's environment, one `NAME=value` per line, set with `gh secret set PRODUCTION_ENV --repo stratastef/dating-crm < production.env`. GitHub secrets cannot be read back, so keep the file in your password manager. It is the only copy of `TOKEN_VAULT_MASTER_KEY` outside the VPS: without it, a restored backup cannot decrypt any session token.
+- The `PRODUCTION_ENV` secret: the server's environment, one `NAME=value` per line, set with `gh secret set PRODUCTION_ENV --repo stratastef/goodhour < production.env`. GitHub secrets cannot be read back, so keep the file in your password manager. It is the only copy of `TOKEN_VAULT_MASTER_KEY` outside the VPS: without it, a restored backup cannot decrypt any session token.
 
   ```sh
   # Never change these two after the first deploy. Postgres keeps the password it was created with,
@@ -76,10 +79,14 @@ The VPS also runs the `vmte` project (`/opt/vmte`, deployed by another developer
 
   Any other variable in `compose.yaml` can be added the same way. A variable reaches the containers only if `compose.yaml` passes it through.
 
+## Postgres with pgvector
+
+The `db` service runs `pgvector/pgvector:pg17`: Postgres 17 with the pgvector extension, which moments need (migration `t74_moments` runs `CREATE EXTENSION vector`). It reads the same data directory as `postgres:17`, so the first deploy after the switch recreates the container on the existing `pgdata` volume and keeps every row. Take a backup before that deploy all the same.
+
 ## On the VPS
 
 ```sh
-ssh deploy@74.208.250.12
+ssh <the DEPLOY_HOST secret's value>
 cd /opt/dating-crm
 docker compose ps
 docker compose logs -f api worker

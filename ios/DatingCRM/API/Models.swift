@@ -38,6 +38,8 @@ enum Handover: String, Codable {
 struct Card: Codable, Identifiable, Hashable {
     let id: Int
     var app: String
+    /// The match's ID in the dating app; nil on a card the user added by hand.
+    var externalId: String?
     var name: String
     var stage: Stage
     var notes: String
@@ -72,6 +74,10 @@ struct Card: Codable, Identifiable, Hashable {
     var scheduledSend: Draft?
     /// nil when unknown: the row shows the monogram.
     var leadPhotoUrl: URL?
+    /// Every photo of the match, the lead photo first. Nil from an older server.
+    var photos: [URL]?
+    /// The match's own profile on the dating app, as the last sync read it. Nil from an older server.
+    var profile: MatchProfile?
 
     // Where the Pipeline lists the card, and why: the server's codes, worded by `pipelineStatus`.
     /// `waiting_for_you`, `handled_by_autopilot`, `waiting_for_them`, `texting_off_app` or `archived`.
@@ -90,6 +96,30 @@ struct Card: Codable, Identifiable, Hashable {
 
     /// The row's time: the last message, or the last stage change when there are no messages.
     var lastActivity: Date? { lastMessage?.sentAt ?? stageChangedAt }
+}
+
+extension URL {
+    /// A profile video rather than a photo, by its file extension, as the server tells them apart (`is_video`).
+    var isVideo: Bool { ["mp4", "mov", "m4v"].contains(pathExtension.lowercased()) }
+}
+
+/// What the dating app shows about a match: bio, details and prompts. Any part may be missing: the app did not
+/// say, or the card was made by hand. Tinder gives no prompts.
+struct MatchProfile: Codable, Hashable {
+    struct Prompt: Codable, Hashable {
+        var question: String
+        var answer: String
+    }
+
+    var bio: String?
+    var age: Int?
+    var distanceMi: Int?
+    var job: String?
+    var school: String?
+    var city: String?
+    /// Short facts as the app words them: "5'7\"", "Never smokes".
+    var facts: [String]?
+    var prompts: [Prompt]?
 }
 
 /// One Pipeline group from `GET /pipeline`, its cards in the server's order: hot leads, then the latest activity.
@@ -151,10 +181,23 @@ struct SetupSummary: Codable, Equatable {
 
 /// One setup step, in the order setup runs them, and whether it is done.
 struct SetupStep: Codable, Equatable {
-    enum Step: String, Codable {
+    enum Step: String, Codable, CaseIterable {
         case datingApps = "dating_apps"
         case calendar, voice, preferences
         case swipeLayoutAndAutonomy = "swipe_layout_and_autonomy"
+
+        /// The order setup runs them in: about the user first, then the connections.
+        static let flowOrder: [Step] = [.preferences, .voice, .swipeLayoutAndAutonomy, .datingApps, .calendar]
+
+        var title: String {
+            switch self {
+            case .preferences: "What you're looking for"
+            case .voice: "Your voice"
+            case .swipeLayoutAndAutonomy: "How much it does alone"
+            case .datingApps: "Dating apps"
+            case .calendar: "Calendar"
+            }
+        }
     }
 
     var step: Step
@@ -243,6 +286,8 @@ struct Draft: Codable, Identifiable, Hashable {
     var status = "pending"
     /// When it was written: a planned send's ring drains from here to `sendAt`. Nil from an older server.
     var createdAt: Date?
+    /// The persona (match style) it was written in, such as `playful`. Nil for older drafts and older servers.
+    var persona: String? = nil
 
     /// What to show and copy: the user's edit when there is one.
     var text: String { edited ?? original }
@@ -252,6 +297,27 @@ struct Draft: Codable, Identifiable, Hashable {
 
     /// When it is best sent, while that is still ahead; it was suggested when the draft was written.
     var suggestedSendAt: Date? { sendAt.flatMap { $0 > .now ? $0 : nil } }
+}
+
+/// How Goodhour writes to one match (the persona, or match style), from `GET /cards/{id}/persona`. It holds for
+/// every future draft of the card. On automatic (`chosenBy` `engine`) Claude picks and switches it; once the user
+/// picks one it holds, and Claude only fills in `suggested`.
+struct PersonaState: Codable, Hashable {
+    struct Option: Codable, Hashable {
+        var name: String
+        var description: String
+    }
+
+    /// Nil until the card's first draft.
+    var persona: String?
+    /// `engine` (automatic) or `user`.
+    var chosenBy: String
+    var reason: String?
+    var suggested: String?
+    var suggestedReason: String?
+    var options: [Option]
+
+    var automatic: Bool { chosenBy != "user" }
 }
 
 /// One thing Claude inferred about a match. `value` is Claude's; `corrected` is the user's correction of it.
@@ -361,11 +427,17 @@ struct SwipeCandidate: Codable, Identifiable, Hashable {
     /// Nil when the dating app does not say.
     var age: Int? = nil
     var distanceMi: Int? = nil
+    /// What the dating app shows beyond the bio (job, facts, prompts), as a match's card keeps it. Nil from an older
+    /// server.
+    var profile: MatchProfile? = nil
     /// The Super Like proposed for this profile, while it waits for the user's answer.
     var paidItem: PaidItem? = nil
 
     /// "Eve, 30", or the name alone when the app gives no age.
     var nameAndAge: String { age.map { "\(name), \($0)" } ?? name }
+
+    /// The photos without the profile videos: what the Swipe card pages through. The full profile plays videos.
+    var stills: [URL] { photos.filter { !$0.isVideo } }
 
     /// "5 mi · Tinder". Miles become km where the locale says so.
     var details: String {
@@ -454,6 +526,8 @@ enum ConnectorState: String, Codable {
 /// Why a connector stopped. `reason` is `auth failure` (the session ended) or `ban signal`.
 struct ConnectorAlert: Codable, Equatable {
     let reason: String
+    /// What the app answered, such as `401 Unauthorized` and the URL. Never holds the token.
+    var error: String? = nil
     let createdAt: Date
 }
 
@@ -594,4 +668,34 @@ struct Bio: Codable, Equatable {
     var bio = ""
     /// Prompt -> answer, keyed by the prompt's exact text.
     var prompts: [String: String] = [:]
+}
+
+/// A chat the user imported so drafts learn from it (`docs/modules/past-chats.md`). Never a card.
+struct PastChat: Codable, Identifiable, Equatable {
+    enum Outcome: String, Codable, CaseIterable, Identifiable {
+        case date, number, fizzled, unmatched
+
+        var id: Self { self }
+        var title: String { rawValue.capitalized }
+    }
+
+    enum Labeller: String, Codable {
+        case engine, user
+    }
+
+    let id: Int
+    var app: String?
+    var name: String?
+    /// Claude's guess until `outcomeBy` is `user`.
+    var outcome: Outcome?
+    /// The line the guess rests on, as written in the chat.
+    var outcomeEvidence: String?
+    var outcomeBy: Labeller?
+    var persona: String?
+    /// How many messages the chat has.
+    var messages: Int
+    /// The match card it was copied from, for a chat imported from a connected dating app.
+    var cardId: Int?
+
+    var confirmed: Bool { outcomeBy == .user }
 }

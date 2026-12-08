@@ -15,8 +15,10 @@ The SwiftUI client for the API in the repo root. It builds with Xcode 27, for an
 | `DatingCRM/API/APIClient.swift` | Every call to the server. |
 | `DatingCRM/API/Models.swift` | The JSON the server sends. Cards: `Stage`, `Handover`, `Card`, `PipelineGroup`, `LastMessage`, `Message`, `Draft`, `Inference`. Today and Review: `Today`, `SetupSummary`, `SetupStep`, `ReviewSummary`, `TodayItem`, `QueueItem`, `QuotedMessage`, `PaidItem`. Swipe: `Swipe`, `SwipeCandidate`, `SwipeLayout`, `SwipeLimits`. Autopilot and status: `Pauses`, `AutonomyLevel`, `Budget`, `StatusMessage`, `ConnectedApp`, `ConnectorState`, `ConnectorAlert`. You: `Dashboard`, `DashboardWeek`, `UserSettings`, `ActivityEntry`, `PurgeConfirmation`, `Preferences`, `Voice`, `ProfilePhoto`, `PhotoEdit`, `Bio`. |
 | `DatingCRM/ReviewQueue.swift` | `ReviewQueue`: the review queue as Review shows it. A dismissal reaches the server only once its Undo is gone; `undoSend` takes a send back. |
-| `DatingCRM/Components/` | Shared views and helpers, one type per file: the A3 look (`Palette`: colors and button styles; `AIMarker`, `Badge`, `Toast`, `Avatar`, `FacePhoto`, `BlurredFace`, `RelativeTime`, `AdaptiveStack`, `Motion`, `Ring`, `ErrorRow`, `Inset`, `GrowingField`), the splash and haptics (`Splash`, `Haptics`, `HourRing` with `HourRing.ahap`), card parts (`CardRow`, `DraftComposer`, `HandoverBanner`, `Held`, `PlannedRing`, `SuggestedSendTime`, `SendAtButton`, `RatingPicker`, `Autosave`), and pieces of You and Today (`StatusStrip`, `DashboardHeadline`, `AutonomySections`, `SwipeLayoutSection`). See `docs/modules/ios-app-shell.md`. |
+| `DatingCRM/Components/` | Shared views and helpers, one type per file: the A3 look (`Palette`: colors and button styles; `AIMarker`, `Badge`, `Toast`, `Avatar`, `FacePhoto`, `BlurredFace`, `RelativeTime`, `AdaptiveStack`, `Motion`, `Ring`, `ErrorRow`, `Inset`, `GrowingField`), the brand lockup (`Lockup`, `HourMark`), the splash, welcome and haptics (`Splash`, `Welcome`, `Haptics`, `HourRing` with `HourRing.ahap`), card parts (`CardRow`, `DraftComposer`, `HandoverBanner`, `Held`, `PlannedRing`, `SuggestedSendTime`, `SendAtButton`, `RatingPicker`, `Autosave`), and pieces of You and Today (`StatusStrip`, `DashboardHeadline`, `AutonomySections`, `SwipeLayoutSection`). See `docs/modules/ios-app-shell.md`. |
 | `DatingCRM/Screens/` | One file per screen. `PhotosView` uploads photos from the photo library as JPEG, ranks, reorders and deletes them, labels the first "Lead photo", and shows each offered edit next to the original to accept or reject. The server makes every preview from the uploaded pixels. |
+| `DatingCRM/Assets.xcassets` | The app icon (`AppIcon`): light, dark and tinted 1024 px PNGs rendered from `docs/brand/goodhour-app-icon*.svg`. |
+| `DatingCRM/Fonts/` | Newsreader SemiBold (SIL Open Font License), only for the `goodhour` wordmark in `Lockup`. Registered under `UIAppFonts` in `Info.plist`. |
 | `DatingCRM/ScreenshotImport.swift` | Uploads a shared screenshot and holds the draft or error the share extension shows. |
 | `DatingCRMShare/` | The share extension: `ShareViewController` takes the picture from the share sheet, `ScreenshotImportView` shows the result. |
 | `ShareInfo.plist`, `DatingCRMShare.entitlements` | The share extension's Info.plist keys and entitlements. |
@@ -47,18 +49,20 @@ To run on your own iPhone, open the project in Xcode, pick your team under Signi
 `.github/workflows/ios.yml` runs `scripts/ios-test` on a self-hosted runner, `mac-ios`, on the owner's Mac: GitHub's own macOS runners count ten minutes for each one and used up the free Actions allowance. It runs only on pull requests and pushes to `main` that change `ios/`, `scripts/ios-test` or the workflow.
 
 - The runner lives in `~/actions-runner` and starts with the login session (a launch agent). The Mac must be awake for iOS checks to run; a check waits until then.
-- It runs with the owner's user rights. Only code pushed to this private repo reaches it.
+- It runs with the owner's user rights, so it must never run code from a stranger. The repo is public, so anyone can open a pull request from a fork. Two guards keep that off the Mac:
+  - The repo setting Settings > Actions > General > "Approval for running fork pull request workflows from contributors" is "Require approval for all external contributors": no fork workflow runs until the owner approves it. Never approve a fork run that touches `.github/` or `scripts/`.
+  - The `ios` job skips pull requests from forks. A fork can edit that line in its own copy, which is why the setting above is the real guard.
 - With `/Applications/Xcode_26.6.app` installed, the job builds with it; without, it builds with the default Xcode and the job says so in a warning.
 - Offline after a restart: `launchctl kickstart -k gui/$(id -u)/actions.runner.stratastef-dating-crm.mac-ios`. Status: `gh api repos/stratastef/dating-crm/actions/runners`.
 - Remove it: `cd ~/actions-runner && ./svc.sh uninstall && ./config.sh remove --token "$(gh api -X POST repos/stratastef/dating-crm/actions/runners/remove-token --jq .token)"`.
 
 ## Sign in
 
-`SignInView` asks for the phone number (a country button with the dialing code, then the number alone, as Telegram does), then for the sign-in code the server texts to it ("your Dating CRM code"). A new code can be asked for 30 seconds after the last. A refusal (wrong or expired code, too many tries, no account for the number) shows in plain words under the field. See `docs/modules/sign-in.md` for the routes.
+`SignInView` asks for the phone number (a country button with the dialing code, then the number alone, as Telegram does), then for the sign-in code the server texts to it ("your Goodhour code"). A new code can be asked for 30 seconds after the last. A refusal (wrong or expired code, too many tries, no account for the number) shows in plain words under the field. See `docs/modules/sign-in.md` for the routes.
 
 - The server is `ServerURL` in `Info.plist`: production, `https://crm.mithrandir.one` (see `docs/deploy.md`). For a local stack, launch with `DCRM_SERVER` (below) or use developer sign-in.
-- In local development (`SMS_PROVIDER=log`, the `compose.yaml` default) the server writes the code to its log (`SMS to +1…: 123456 is your Dating CRM code`). Running the API with `uv run uvicorn`, set `SMS_PROVIDER=log` yourself: unset, code requests fail with `503`. Give your account a phone number first: `uv run python -m app.sign_in you@example.com +491701234567`.
-- Developer sign-in: a two-second press on the "Dating CRM" title opens a sheet for a server URL and an API token from `uv run python -m app.auth you@example.com`. The app checks them with one `GET /cards` before it keeps them.
+- In local development (`SMS_PROVIDER=log`, the `compose.yaml` default) the server writes the code to its log (`SMS to +1…: 123456 is your Goodhour code`). Running the API with `uv run uvicorn`, set `SMS_PROVIDER=log` yourself: unset, code requests fail with `503`. Give your account a phone number first: `uv run python -m app.sign_in you@example.com +491701234567`.
+- Developer sign-in: a two-second press on the Goodhour title opens a sheet for a server URL and an API token from `uv run python -m app.auth you@example.com`. The app checks them with one `GET /cards` before it keeps them.
 - Sign out sits under You and asks first. It revokes this device's token on the server (`POST /sign-out`), which also stops this phone's pushes, then forgets the session. If the server cannot be reached, the phone stays signed in and says so next to Sign out.
 
 A server on `localhost` or your local network may use plain `http`. Any other server needs `https`.
@@ -76,7 +80,7 @@ SIMCTL_CHILD_DCRM_SERVER=http://localhost:8047 SIMCTL_CHILD_DCRM_TOKEN=<token> S
 
 ## Share a screenshot
 
-In any dating app, take a screenshot of a chat or profile, tap Share and pick Dating CRM. The extension sends the picture to `POST /screenshots` as JPEG, the server reads it into the match's card, and the extension shows the draft with a Copy button. See "Screenshot import" in the root `README.md`.
+In any dating app, take a screenshot of a chat or profile, tap Share and pick Goodhour. The extension sends the picture to `POST /screenshots` as JPEG, the server reads it into the match's card, and the extension shows the draft with a Copy button. See "Screenshot import" in the root `README.md`.
 
 The extension uses the session of the app: the server URL from the defaults of a shared App Group, the token from a shared Keychain access group. Before it runs on a device, set these in Xcode:
 
@@ -90,7 +94,7 @@ The extension uses the session of the app: the server URL from the defaults of a
 - `Info.plist` and the entitlements files read both settings, so nothing else needs editing.
 - The token is stored in the first Keychain access group of the entitlements. Keep the shared group first in both files.
 - After updating from a build without the extension, sign out and in again once: the old session is in the app's own defaults and Keychain group, which the extension cannot read.
-- The tests cover `ScreenshotImport` and the upload request. Not verified, because the extension needs a signed build: that Dating CRM shows up in the share sheet, that the picture arrives from the share sheet, that the extension reads the app's URL and token through the two groups, and the screen itself. In the simulator the project builds and embeds the extension; nothing more was tried.
+- The tests cover `ScreenshotImport` and the upload request. Not verified, because the extension needs a signed build: that Goodhour shows up in the share sheet, that the picture arrives from the share sheet, that the extension reads the app's URL and token through the two groups, and the screen itself. In the simulator the project builds and embeds the extension; nothing more was tried.
 
 ## Push notifications
 

@@ -40,6 +40,7 @@ An hour ring with one dot at one o'clock. The ring is an hour of your time; the 
 <img src="goodhour-lockup.svg" width="320" alt="Goodhour lockup">
 
 - `goodhour`, lowercase, in **Newsreader SemiBold (600)**, tracking −2%.
+- The iOS app bundles Newsreader SemiBold at its 36 pt optical size (`ios/DatingCRM/Fonts/`) and sets the lockup in it on Sign in (`Lockup.swift`).
 - Newsreader (Production Type, SIL Open Font License) is an optically sized transitional serif, close to New York. It is free to ship on the web, in App Store art and in print.
 - Don't set the wordmark in New York or SF Pro. Apple licenses both only for UI on Apple platforms, which rules out a logo on the web or in print.
 - Lockup: mark on the left. The mark's diameter spans the wordmark from ascender to descender. The gap is 0.3 × the mark's diameter.
@@ -65,7 +66,7 @@ Rules:
 - Indigo never lands on buttons, links or the selected tab, in the app or on the web. Primary buttons are ink capsules.
 - One accent element per view in marketing too: the dot in the mark counts as that view's one accent.
 - Never put `#4F46E5` on black (3.3:1). On dark surfaces use `#A5B4FC`.
-- No gradients except the in-app color field behind Today's counter (ADR 0009).
+- No gradients except the in-app color field behind Today's counter (ADR 0009). The same field may sit low behind setup's glass panel, since setup ends on Today (owner's decision, 2026-12-08).
 
 For the web app:
 
@@ -105,6 +106,7 @@ For the web app:
 - Tinted and clear appearances: the system derives them from the layers. Keep the dot on its own layer so it stays a separate value when tinted, and so Liquid Glass catches it as its own object.
 - The ring's outer diameter is 588 of 1024 (57%). That stays inside the 80% safe zone of maskable web icons.
 - Leave out text, hearts, flames and chat bubbles.
+- In the app today: `ios/DatingCRM/Assets.xcassets/AppIcon.appiconset` holds 1024 px PNGs rendered from the two SVGs, plus a tinted one (black field, white ring, `#8E8E93` dot, so the dot stays its own value). Replace it with the layered Icon Composer file when one is made.
 - Web: use the same art for `apple-touch-icon` (180 px) and the maskable PWA icons (192 and 512 px). The favicon is `goodhour-mark.svg`, which already follows the dark-mode media query.
 
 ## Voice and tone
@@ -139,7 +141,7 @@ The API deploys to the placeholder host `crm.mithrandir.one` (PR #77). Domains c
 Do these in order:
 
 1. **Trademark search.** Run a knock-out search for "Goodhour" at the USPTO and EUIPO (classes 9, 42 and 45), then buy the domain.
-2. **DNS.** Add an `A` record for `api.<domain>` pointing at `74.208.250.12`. Keep `crm.mithrandir.one` until every signed-in iPhone has moved.
+2. **DNS.** Add an `A` record for `api.<domain>` pointing at the VPS (the same address as `crm.mithrandir.one`). Keep `crm.mithrandir.one` until every signed-in iPhone has moved.
 3. **Caddy.** On the VPS, add an `api.<domain>` site block to the Caddyfile, the same as the one in `docs/deploy.md`. Caddy fetches the certificate on the first request. To move old clients, set `crm.mithrandir.one { redir https://api.<domain>{uri} 308 }`. Use 308, not `permanent` (301), so `POST` stays `POST`.
 4. **CI.** In `.github/workflows/ci.yml`, change `PUBLIC_URL: https://crm.mithrandir.one` (line 61 on `claude/deploy-pipeline`). The post-deploy health check uses it.
 5. **`docs/deploy.md`.** Update lines 3 and 8 (host), 20–21 (Caddy comment and site block), 33 (DNS record) and 59 (`GOOGLE_REDIRECT_URI`).

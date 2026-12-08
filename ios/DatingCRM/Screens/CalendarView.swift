@@ -18,6 +18,9 @@ struct CalendarView: View {
             if let error {
                 ErrorRow(text: error, retry: load)
             }
+            if connected == nil && error == nil {
+                SkeletonRow(kind: .text)
+            }
             if let connected {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Google Calendar").font(.headline)
@@ -84,7 +87,7 @@ struct CalendarView: View {
 /// Google's consent page in a web authentication session, which ends when the server sends it to `datingcrm://`.
 /// Not SwiftUI's `webAuthenticationSession`: on the iOS 27 simulator it failed at once with
 /// `presentationContextNotProvided`.
-private final class ConsentPage: NSObject, ASWebAuthenticationPresentationContextProviding {
+final class ConsentPage: NSObject, ASWebAuthenticationPresentationContextProviding {
     private var session: ASWebAuthenticationSession?  // kept while the page is open
 
     /// The `datingcrm://calendar` address the server sent the session to.

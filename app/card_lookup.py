@@ -53,3 +53,28 @@ def unanswered(db: Connection, user_id: int, card_id: int) -> list[Row]:
         ),
         {"card_id": card_id, "user_id": user_id},
     ).all())
+
+
+VIDEO_EXTENSIONS = (".mp4", ".mov", ".m4v")
+
+
+def is_video(url: str) -> bool:
+    """A card's media URL is a video (a profile video) rather than a photo, by its file extension."""
+    return url.split("?")[0].split("#")[0].lower().endswith(VIDEO_EXTENSIONS)
+
+
+def profile_lines(profile: dict | None) -> list[str]:
+    """Prompt lines for a card's `profile` (`MatchProfile` in `app/cards.py`), skipping what the app did not say.
+    Empty for a card with no profile."""
+    profile = profile or {}
+    details = [
+        f"{label}: {profile[key]}"
+        for key, label in (("age", "age"), ("job", "job"), ("school", "school"), ("city", "city"))
+        if profile.get(key)
+    ]
+    return [
+        *([f"bio: {profile['bio']}"] if profile.get("bio") else []),
+        *details,
+        *([f"facts: {'; '.join(profile['facts'])}"] if profile.get("facts") else []),
+        *(f"prompt: {prompt['question']} / {prompt['answer']}" for prompt in profile.get("prompts") or []),
+    ]

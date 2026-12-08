@@ -22,7 +22,7 @@ The phone's Connected apps screen (under You, and the setup step) reads and sets
 - **`PUT /connectors/{app}/copilot-only`** marks an app copilot-only: it deletes the app's session token and alerts and stores the choice in `copilot_only_apps`. While the choice stands, `is_copilot_only()` is true, so nothing syncs, sends or swipes there and Send on its drafts gets `409`. A fresh token lifts it. `204`, or `404` if the app has no connector. A pause stays as it was.
 - **Add a dating app:** add it to `DATING_APPS`; add its connector to `CONNECTORS` once one exists.
 
-A connector's `read_matches` returns dicts with `id`, `name`, `has_messages` and `last_message_id` (`None` if unknown). Its `read_messages` returns dicts with `id`, `sender` (`me` or `them`), `body` and `sent_at`.
+A connector's `read_matches` returns dicts with `id`, `name`, `has_messages` and `last_message_id` (`None` if unknown), and, when it can read the match's profile, `profile` (the `MatchProfile` fields: `bio`, `age`, `distance_mi`, `job`, `school`, `city`, `facts`, `prompts` as `{"question", "answer"}`) and `photos` (URLs in the app's order). Sync stores them with `store_profile()` in `app/cards.py` on every run: the profile is replaced, and photo URLs the card lacks are added after its others. Its `read_messages` returns dicts with `id`, `sender` (`me` or `them`), `body` and `sent_at`.
 
 ## On the phone
 

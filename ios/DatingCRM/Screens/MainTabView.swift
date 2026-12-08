@@ -13,6 +13,12 @@ struct MainTabView: View {
     // From Today's review summary.
     @State private var reviewCount = 0
     @AppStorage(BlurredFace.key) private var blurPhotos = false
+    // The guided tour (`GuidedTour`): shown while false. You > Replay the tour sets it false again.
+    @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
+    @State private var tourStep = 0
+    @State private var tourHaptic: Haptic?
+    @Environment(\.tourHeld) private var tourHeld
+    @State private var spotlights = TourSpotlights()
 
     var body: some View {
         TabView(selection: $selection) {
@@ -34,6 +40,22 @@ struct MainTabView: View {
             }
         }
         .modifier(StatusStrip(client: client, tab: selection))
+        .overlay {
+            if !tourSeen && !tourHeld {
+                GuidedTourOverlay(
+                    index: $tourStep, selection: $selection, haptic: $tourHaptic, spotlights: spotlights
+                ) {
+                    withAnimation(.easeInOut(duration: 0.3)) { tourSeen = true }
+                }
+                .transition(.opacity)
+            }
+        }
+        .haptic(tourHaptic)
+        .environment(\.tourSpotlights, spotlights)
+        // The tour starts with its welcome, on Today.
+        .onChange(of: tourSeen, initial: true) { _, seen in
+            if !seen { tourStep = 0; selection = GuidedTour.steps[0].tab }
+        }
         // Black and white: buttons, links and the selected tab never take the accent.
         .tint(.primary)
         .listStyle(.plain)

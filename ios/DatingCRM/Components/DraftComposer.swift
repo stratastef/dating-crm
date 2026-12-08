@@ -11,19 +11,44 @@ import UIKit
 /// - copied: "Copied, not sent yet", with when it is best sent, Clear and Copy again;
 /// - failed: why, still editable, with Copy and Retry.
 ///
+/// In the chat (`inline` set), a pending draft shows in the thread as the user's next bubble (`DraftBubble`), and
+/// the composer docks only a slim bar under it: Edit, Write another, Send at and Send (or Copy). The text is the
+/// card's, through `text`, so the bubble edits what the bar sends.
+///
 /// With none of these it offers Write draft in Matched and Chatting, and shows nothing from Number swapped on. Without
 /// a style profile, Write draft sets `needsVoice` and the card opens the voice questionnaire.
 struct DraftComposer: View {
     let client: APIClient
     let card: Card
+    /// The docked draft's text as the user edits it. The card owns it, so the chat's draft bubble edits it too.
+    @Binding var text: String
     @Binding var toast: Toast?
     @Binding var needsVoice: Bool
     /// Reloads the card after the server changed its drafts.
     let reload: () async -> Void
     /// After a Send: reloads until the sent message is in the chat.
     let sent: () async -> Void
+    /// The chat's draft bubble: set, a pending draft docks the slim bar instead of the whole draft.
+    var inline: Inline? = nil
+    /// What the draft bubble's long press asks the composer to do with the docked draft.
+    var request: Request? = nil
 
-    @State private var text = ""
+    /// The chat's draft bubble, and what its slim bar's first two buttons do.
+    struct Inline {
+        /// The bubble is being edited: Edit shows Done.
+        var editing: Bool
+        let edit: () -> Void
+        let writeAnother: () -> Void
+    }
+
+    /// An action the long press on the draft bubble asks for. A new one (a new `id`) runs once.
+    struct Request: Equatable {
+        enum Kind { case send, sendAt, copy, dismiss }
+
+        let kind: Kind
+        let id = UUID()
+    }
+
     @State private var busy = false
     @State private var error: String?
     /// A cleared draft hides at once; the server hears of it once the toast's Undo is over.
@@ -42,8 +67,14 @@ struct DraftComposer: View {
             } else if let scheduled = card.scheduledSend {
                 scheduledDock(scheduled)
             } else if let draft {
-                dock(draft)
-                    .onChange(of: draft.id, initial: true) { text = draft.text }
+                Group {
+                    if let inline, draft.status == "pending" {
+                        slimBar(draft, inline)
+                    } else {
+                        dock(draft)
+                    }
+                }
+                .onChange(of: draft.id, initial: true) { text = draft.text }
             } else if card.stage.chatsInApp {
                 box {
                     if let error {
@@ -56,6 +87,57 @@ struct DraftComposer: View {
             }
         }
         .haptic(haptic)
+        .onChange(of: request) { run(request) }
+    }
+
+    /// Runs what the draft bubble's long press asked for, on the docked pending draft.
+    private func run(_ request: Request?) {
+        guard let request, let draft, draft.status == "pending", !busy else { return }
+        switch request.kind {
+        case .send: Task { await act(draft, send: true) }
+        case .sendAt: if let at = draft.suggestedSendAt { Task { await act(draft, send: true, at: at) } }
+        case .copy: Task { await act(draft, send: false) }
+        case .dismiss: clear(draft)
+        }
+    }
+
+    /// The pending draft's bar under the chat's draft bubble: Edit (Done while editing), Write another, Send at and
+    /// Send, or Copy where the app cannot send it.
+    private func slimBar(_ draft: Draft, _ inline: Inline) -> some View {
+        let waitsForEdit = draft.deniesAI && text == draft.text
+        let sendAt = waitsForEdit || !draft.sendable ? nil : draft.suggestedSendAt
+        return VStack(alignment: .leading, spacing: 8) {
+            if waitsForEdit {
+                warning("It says you're not an AI. Edit it before you send it.")
+                    .padding(.horizontal, 6)
+            }
+            if let error {
+                ErrorRow(text: error) { await reload() }
+            }
+            HStack(spacing: 8) {
+                Button(inline.editing ? "Done" : "Edit", systemImage: inline.editing ? "checkmark" : "pencil", action: inline.edit)
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                Button("Write another", systemImage: "arrow.clockwise", action: inline.writeAnother)
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                if let sendAt {
+                    SendAtButton(at: sendAt) { Task { await act(draft, send: true, at: sendAt) } }
+                        .disabled(text.isEmpty)
+                }
+                if !waitsForEdit {
+                    Button(draft.sendable ? "Send" : "Copy") { Task { await act(draft, send: draft.sendable) } }
+                        .buttonStyle(.primaryCapsule)
+                        .disabled(text.isEmpty)
+                }
+            }
+            .font(.body.weight(.semibold))
+            .disabled(busy)
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 6)
     }
 
     private func dock(_ draft: Draft) -> some View {

@@ -16,6 +16,8 @@ struct AutopilotView: View {
     /// Holds the night window; nil until loaded.
     @State private var settings: UserSettings?
     @State private var error: String?
+    // The controls show once their settings are in (or failed to load), so none flips from its default.
+    @State private var loaded = false
     @State private var haptic: Haptic?
 
     var body: some View {
@@ -23,14 +25,18 @@ struct AutopilotView: View {
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
             }
-            pauseSection
-            nightSection
-            AutonomySections(levels: autonomy) { job, level in
-                haptic = Haptic(.tick)
-                Task { await run { autonomy = try await client.setAutonomy(job: job, level: level) } }
+            if loaded {
+                pauseSection
+                nightSection
+                AutonomySections(levels: autonomy) { job, level in
+                    haptic = Haptic(.tick)
+                    Task { await run { autonomy = try await client.setAutonomy(job: job, level: level) } }
+                }
+                budgetSection
+                limitsSection
+            } else if error == nil {
+                SkeletonRows(kind: .toggle, count: 6)
             }
-            budgetSection
-            limitsSection
         }
         .scrollDismissesKeyboard(.interactively)
         .haptic(haptic)
@@ -44,6 +50,7 @@ struct AutopilotView: View {
                 settings = try await client.settings()
                 apps = Set(try await client.cards().map(\.app)).sorted()
             }
+            loaded = true
         }
     }
 

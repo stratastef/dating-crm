@@ -92,6 +92,30 @@ struct APIClient {
         try await send("PATCH", "drafts/\(draftID)", body: Self.encoder.encode(["edited": text]))
     }
 
+    /// New drafts from a pending one (the long press on the chat's draft). With `tone`, the draft rewritten in it
+    /// (`shorter`, `funnier`, `warmer`, `bolder`); without, other takes. `replace` dismisses the draft once its
+    /// rewrite is stored; without it, dismiss the takes the user does not keep.
+    func rewrite(draftID: Int, tone: String? = nil, count: Int = 1, replace: Bool = false) async throws -> [Draft] {
+        try await send(
+            "POST", "drafts/\(draftID)/rewrite",
+            body: Self.encoder.encode(Rewrite(tone: tone, count: count, replace: replace)))
+    }
+
+    /// How Goodhour writes to this match. Nil when the server has no personas yet (`404`).
+    func persona(cardID: Int) async throws -> PersonaState? {
+        do {
+            return try await send("GET", "cards/\(cardID)/persona")
+        } catch let missing as APIError where missing.status == 404 {
+            return nil
+        }
+    }
+
+    /// Picks the persona for every future draft of the card, or with nil hands the choice back to automatic.
+    func setPersona(cardID: Int, name: String?) async throws -> PersonaState {
+        let body: [String: String?] = ["persona": name]
+        return try await send("PUT", "cards/\(cardID)/persona", body: Self.encoder.encode(body))
+    }
+
     /// Has the server read a screenshot of a chat or profile into the match's card, and returns a draft for it.
     func importScreenshot(jpeg: Data) async throws -> Draft {
         try Self.decoder.decode(Draft.self, from: await data("POST", "screenshots", body: jpeg, contentType: "image/jpeg"))
@@ -360,14 +384,56 @@ struct APIClient {
 
     /// Stores the app's session token on the server, which turns its connector on and syncs now. `404`: the
     /// app has no connector.
-    func connect(app: String, token: String) async throws {
-        try await data("PUT", "connectors/\(app)/token", body: Self.encoder.encode(["token": token]))
+    /// `headers`: the other headers the app's web client sent with the token (in-app Tinder sign-in). The server
+    /// sends them back to the app on every call. Names are lowercase, so the snake-case key strategy leaves them be.
+    func connect(app: String, token: String, headers: [String: String]? = nil) async throws {
+        try await data("PUT", "connectors/\(app)/token", body: Self.encoder.encode(SessionToken(token: token, headers: headers)))
+    }
+
+    private struct SessionToken: Encodable {
+        let token: String
+        let headers: [String: String]?
     }
 
     /// Keeps the app copilot-only: the server deletes its session token and stops syncing, sending and
     /// swiping there. `connect` turns it back on.
     func chooseCopilotOnly(app: String) async throws {
         try await data("PUT", "connectors/\(app)/copilot-only")
+    }
+
+    // Past chats: chats the user imports so drafts learn their voice and what works. Never cards.
+
+    /// The user's past chats, newest first. `404` means the server has no past chats yet (an older deploy).
+    func pastChats() async throws -> [PastChat] {
+        try await send("GET", "past-chats")
+    }
+
+    /// Imports a pasted chat or a WhatsApp `.txt` export. `my_name` is how the user appears in an export.
+    /// `502`: Claude could not read it, try again. `422`: no messages were found in it.
+    func importPastChat(text: String, myName: String? = nil) async throws -> PastChat {
+        var body = ["text": text]
+        body["my_name"] = myName
+        return try await send("POST", "past-chats/text", body: Self.encoder.encode(body))
+    }
+
+    /// Imports one screenshot of a chat (JPEG). Pass `addingTo` to add it to that chat: a long chat's screenshots
+    /// go oldest first.
+    func importPastChat(screenshot jpeg: Data, addingTo chatID: Int? = nil) async throws -> PastChat {
+        let query = chatID.map { ["past_chat_id": String($0)] } ?? [:]
+        return try Self.decoder.decode(
+            PastChat.self,
+            from: await data("POST", "past-chats/screenshots", body: jpeg, contentType: "image/jpeg", query: query))
+    }
+
+    /// Copies every synced chat on a connected dating app into past chats, each with Claude's outcome guess. A chat
+    /// imported before is refreshed, not duplicated.
+    func importPastChats(fromApp app: String) async throws -> [PastChat] {
+        try await send("POST", "past-chats/from-cards", body: Self.encoder.encode(FromCards(all: true, app: app)))
+    }
+
+    /// The user's own outcome for a past chat, which Claude's guesses never overwrite. `nil` clears it.
+    func setOutcome(_ outcome: PastChat.Outcome?, pastChatID: Int) async throws -> PastChat {
+        try await send("PATCH", "past-chats/\(pastChatID)", body: Self.encoder.encode(OutcomeChoice(outcome: outcome)))
     }
 
     // Google Calendar.
@@ -515,10 +581,31 @@ struct APIClient {
     }()
 }
 
+private struct Rewrite: Encodable {
+    let tone: String?
+    let count: Int
+    let replace: Bool
+}
+
 struct SignedIn: Decodable {
     let token: String
     /// True when this sign-in created the account (with an invite code).
     let newAccount: Bool
+}
+
+private struct FromCards: Encodable {
+    let all: Bool
+    let app: String
+}
+
+private struct OutcomeChoice: Encodable {
+    let outcome: PastChat.Outcome?
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        // `null` clears the outcome, so it is sent explicitly.
+        try container.encode(["outcome": outcome])
+    }
 }
 
 private struct Consent: Decodable {

@@ -9,11 +9,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, text
 
 from app.auth import CurrentUser, Db
-from app.cards import has_message, upsert_card, upsert_message
-from app.connectors import CapabilityUnavailable, Connector, alerts, call
+from app.cards import has_message, store_profile, upsert_card, upsert_message
+from app.connectors import CapabilityFailed, CapabilityUnavailable, Connector, alerts, call, pack_session
 from app.hinge import HingeConnector
 from app.jobs import enqueue, handler
-from app.tinder import TinderConnector
+from app.tinder import OneChatRefused, TinderConnector
 from app.vault import delete_token, read_token, store_token
 
 router = APIRouter()
@@ -29,6 +29,8 @@ SYNC_INTERVAL = timedelta(minutes=15)
 
 class SessionToken(BaseModel):
     token: str = Field(min_length=1)
+    # The other headers the app's web client sent with the token (in-app Tinder sign-in), sent back on every call.
+    headers: dict[str, str] | None = None
 
 
 @router.put("/connectors/{app}/token", status_code=204)
@@ -39,7 +41,7 @@ def submit_token(app: str, session: SessionToken, user: CurrentUser, db: Db) -> 
     problem = CONNECTORS[app].token_problem(session.token)
     if problem:
         raise HTTPException(status_code=422, detail=problem)
-    store_token(db, user.id, app, session.token)
+    store_token(db, user.id, app, pack_session(session.token, session.headers))
     # A fresh token is the user's fix for a broken connector, and their way back from copilot-only.
     where = {"user_id": user.id, "app": app}
     db.execute(text("DELETE FROM connector_alerts WHERE user_id = :user_id AND app = :app"), where)
@@ -138,12 +140,24 @@ def _sync_app(db: Connection, user_id: int, app: str) -> None:
         # A match already there when the app was connected gets no opener alone: the user decides (owner, 2026-11-25).
         opener = not match["has_messages"] and not first
         card_id = upsert_card(db, user_id, app, match["id"], match["name"], opener=opener)
-        if card_id is None or not match["has_messages"]:  # None: the user purged this match
+        if card_id is None:  # the user purged this match
+            continue
+        if "profile" in match:  # a connector that reads the match's profile
+            store_profile(db, user_id, card_id, match["profile"], match.get("photos", []))
+        if not match["has_messages"]:
             continue
         # One request per match is the costly part, so skip it when the newest message is already stored.
         if match["last_message_id"] and has_message(db, user_id, card_id, match["last_message_id"]):
             continue
-        for message in call(db, user_id, connector, "read_messages", match["id"]):
+        try:
+            messages = call(db, user_id, connector, "read_messages", match["id"])
+        except CapabilityFailed as error:
+            # One chat Tinder refuses while the session is fine is skipped until the next sync. An ended
+            # session has already turned the app copilot-only, so the sync stops there.
+            if isinstance(error.__cause__, OneChatRefused):
+                continue
+            raise
+        for message in messages:
             upsert_message(
                 db, user_id, card_id, message["id"], message["sender"], message["body"], message["sent_at"]
             )
