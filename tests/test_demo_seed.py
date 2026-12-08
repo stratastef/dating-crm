@@ -1,0 +1,33 @@
+from sqlalchemy import text
+
+from app import demo_seed
+
+
+def _user_id(app, email):
+    with app.state.engine.begin() as connection:
+        return connection.execute(text("SELECT id FROM users WHERE email = :email"), {"email": email}).scalar_one()
+
+
+def test_demo_seed_fills_every_screen_and_can_be_seeded_again(app, client):
+    user_id = _user_id(app, "user@example.com")
+    for _ in range(2):  # a second run replaces the first instead of failing on duplicates
+        with app.state.engine.begin() as connection:
+            demo_seed.seed(connection, user_id)
+
+    assert len(client.get("/cards").json()) == len(demo_seed.CARDS)
+    kinds = {item["kind"] for item in client.get("/queue").json()}
+    assert {"draft", "handover", "paid_item"} <= kinds
+    assert len(client.get("/swipes").json()) == len(demo_seed.CANDIDATES)
+    for path in ["/today", "/pipeline", "/dashboard", "/audit-log", "/preferences", "/bios/hinge", "/budget"]:
+        assert client.get(path).status_code == 200
+
+
+def test_demo_seed_remove_leaves_real_cards(app, client):
+    user_id = _user_id(app, "user@example.com")
+    real = client.post("/cards", json={"app": "tinder", "name": "Real", "stage": "matched"}).json()
+    with app.state.engine.begin() as connection:
+        demo_seed.seed(connection, user_id)
+        demo_seed._remove(connection, user_id)
+
+    assert [card["id"] for card in client.get("/cards").json()] == [real["id"]]
+    assert client.get("/swipes").json() == []
