@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Review: the review queue, cleared in a batch, hot leads first. Each item is led by the match's face, with what
-/// the user needs to decide on a glass plate over it (ADR 0009). The match's name opens the card.
+/// the user needs to decide on a glass plate over it (ADR 0009). The match's face or name opens the card.
 struct QueueView: View {
     let client: APIClient
 
@@ -70,7 +70,9 @@ struct QueueView: View {
         .navigationDestination(for: Card.self) { card in
             CardDetailView(client: client, card: card) { _ in }
         }
-        .refreshable { await review.load() }
+        // In its own task: a refresh's task ends when the view updates under it, which cancelled the load and
+        // left the spinner stuck.
+        .refreshable { await Task { await review.load() }.value }
         .task { await review.load() }
         .toast($toast)
         .haptic(haptic)
@@ -85,10 +87,12 @@ private extension QueueItem {
 }
 
 /// A face filling the item, with the plate on Liquid Glass over its lower part: the one place glass sits on
-/// content (ADR 0009).
+/// content (ADR 0009). Tapping the face opens the full profile: the match's card, or `open` for a paid item.
 private struct PhotoCard<Plate: View>: View {
     let name: String
     let photo: URL?
+    var card: Card? = nil
+    var open: (() -> Void)? = nil
     @ViewBuilder let plate: Plate
 
     var body: some View {
@@ -106,6 +110,32 @@ private struct PhotoCard<Plate: View>: View {
             .padding(.top, 200)  // the face shows above the plate
             .background { FacePhoto(name: name, photo: photo) }
             .clipShape(.rect(cornerRadius: 30))
+            // Over the face only, so the plate's buttons and the draft keep their own taps.
+            .overlay(alignment: .top) { face }
+    }
+
+    /// The face above the plate, as a tap target that opens the profile.
+    @ViewBuilder private var face: some View {
+        if let card {
+            NavigationLink(value: card) { FaceTarget() }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(name)'s profile")
+                .accessibilityHint("Opens the card")
+        } else if let open {
+            Button(action: open) { FaceTarget() }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(name)'s profile")
+        }
+    }
+}
+
+/// The tappable area over a `PhotoCard`'s face: clear, the height of the face above the plate.
+private struct FaceTarget: View {
+    var body: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 200)
+            .contentShape(.rect)
     }
 }
 
@@ -189,7 +219,7 @@ private struct DraftItem: View {
     private var sendAt: Date? { failed || waitsForEdit || !draft.sendable ? nil : draft.suggestedSendAt }
 
     var body: some View {
-        PhotoCard(name: item.cardName, photo: item.card?.leadPhotoUrl) {
+        PhotoCard(name: item.cardName, photo: item.card?.leadPhotoUrl, card: item.card) {
             ItemHeader(item: item)
             AdaptiveStack {
                 Text("\(draft.kind == .opener ? "Opener" : "Reply") on \(item.datingApp)")
@@ -295,7 +325,7 @@ private struct CopiedDraftItem: View {
     let clear: () -> Void
 
     var body: some View {
-        PhotoCard(name: item.cardName, photo: item.card?.leadPhotoUrl) {
+        PhotoCard(name: item.cardName, photo: item.card?.leadPhotoUrl, card: item.card) {
             ItemHeader(item: item)
             Text("Copied for \(item.datingApp), not sent yet")
             Inset {
@@ -328,7 +358,7 @@ private struct HandoverItem: View {
     @State private var haptic: Haptic?
 
     var body: some View {
-        PhotoCard(name: item.cardName, photo: item.card?.leadPhotoUrl) {
+        PhotoCard(name: item.cardName, photo: item.card?.leadPhotoUrl, card: item.card) {
             ItemHeader(item: item)
             // The symbol inline, not a Label's icon column, which takes a third of the width at accessibility sizes.
             Text("\(Image(systemName: "hand.raised")) \(HandoverBanner.reason(item.triggers ?? []))")
@@ -396,7 +426,7 @@ private struct PaidItemCard: View {
     @State private var approvals = 0
 
     var body: some View {
-        PhotoCard(name: paidItem.name, photo: paidItem.photoUrl) {
+        PhotoCard(name: paidItem.name, photo: paidItem.photoUrl, open: paidItem.candidateID == nil ? nil : { showsProfile = true }) {
             ItemHeader(item: item, name: paidItem.name)
             AdaptiveStack {
                 Label(paidItem.title, systemImage: "star.circle")
