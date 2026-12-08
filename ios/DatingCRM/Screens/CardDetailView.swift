@@ -35,6 +35,12 @@ struct CardDetailView: View {
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var handoverFired = 0
     @State private var showsProfile = false
+    /// The chat's pager: 0 the conversation, 1 the match's profile beside it.
+    @State private var chatPage = 0
+    @State private var haptic: Haptic?
+    /// Where the draft bubble is while it is edited, so a tap outside it ends editing.
+    @State private var bubbleFrame: CGRect = .zero
+    private static let chatSpace = "chat"
     /// The docked draft's text as the user edits it, in the bubble or the composer.
     @State private var draftText = ""
     @State private var editingDraft = false
@@ -60,7 +66,7 @@ struct CardDetailView: View {
     var body: some View {
         Group {
             switch tab {
-            case .chat: chat
+            case .chat: chatPager
             case .details: details
             }
         }
@@ -68,7 +74,7 @@ struct CardDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Button { showsProfile = true } label: {
+                Button { openProfile() } label: {
                     VStack(spacing: 1) {
                         Avatar(name: card.name, photo: card.leadPhotoUrl, size: 30)
                         Text("\(card.name) \(Image(systemName: "chevron.right"))")
@@ -108,6 +114,26 @@ struct CardDetailView: View {
         .task { await load() }
         .task { persona = try? await client.persona(cardID: card.id) }
         .sensoryFeedback(.alert, trigger: handoverFired)
+        .haptic(haptic)
+    }
+
+    /// The conversation, and the match's profile one sideways swipe away, as in a messaging app.
+    private var chatPager: some View {
+        TabView(selection: $chatPage) {
+            chat.tag(0)
+            MatchProfileView(client: client, person: .init(card: card), embedded: true).tag(1)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+    }
+
+    /// The face and name, or View profile: in Chat, the profile page beside the conversation (and back); in Details,
+    /// the profile as a sheet.
+    private func openProfile() {
+        if tab == .chat {
+            withAnimation { chatPage = chatPage == 0 ? 1 : 0 }
+        } else {
+            showsProfile = true
+        }
     }
 
     private static let headerHeight: CGFloat = 340
@@ -154,7 +180,7 @@ struct CardDetailView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondaryText)
                 .multilineTextAlignment(.center)
-            Button("View profile") { showsProfile = true }
+            Button("View profile") { openProfile() }
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 36)
@@ -223,6 +249,16 @@ struct CardDetailView: View {
             }
             .padding(14)
         }
+        // Editing the draft: a tap anywhere outside the bubble ends it. Simultaneous, so buttons, the bubble's field
+        // and scrolling still get their touches.
+        .coordinateSpace(.named(Self.chatSpace))
+        .simultaneousGesture(
+            SpatialTapGesture(coordinateSpace: .named(Self.chatSpace)).onEnded { tap in
+                if editingDraft && !bubbleFrame.contains(tap.location) { finishEditing() }
+            })
+        .onChange(of: draftFocused) { _, focused in
+            if !focused && editingDraft { editingDraft = false }  // the keyboard went away
+        }
         // Opens on the newest message (`load()` scrolls there), and stays there when the composer changes size.
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
@@ -251,6 +287,7 @@ struct CardDetailView: View {
                         .focused($draftFocused)
                         .onAppear { draftFocused = true }
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.chatSpace)) } action: { bubbleFrame = $0 }
             } else {
                 DraftBubble { Text(draftText.isEmpty ? draft.text : draftText) }
                     .onTapGesture(perform: toggleEditing)
@@ -365,8 +402,18 @@ struct CardDetailView: View {
     }
 
     private func toggleEditing() {
-        editingDraft.toggle()
-        draftFocused = editingDraft
+        if editingDraft {
+            finishEditing()
+        } else {
+            haptic = Haptic(.tick)
+            editingDraft = true
+            draftFocused = true
+        }
+    }
+
+    private func finishEditing() {
+        editingDraft = false
+        draftFocused = false
     }
 
     /// Saves the user's edit first, so a rewrite starts from what they see.
