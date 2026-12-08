@@ -293,7 +293,6 @@ private struct TodayHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, Space.s)
-        .padding(.bottom, Space.l)
     }
 
     @ViewBuilder
@@ -311,13 +310,15 @@ private struct TodayHeader: View {
     private func sentence(_ number: Int) -> Text {
         let count = review.count
         let hot = review.hot
-        let replies = Text(count == 1 ? "\(number) reply" : "\(number) replies").foregroundStyle(.accent)
+        // No-break spaces keep "7 replies" and "2 of them hot" on one line each, so the sentence never strands a
+        // lone number at the end of a line.
+        let replies = Text(count == 1 ? "\(number)\u{00A0}reply" : "\(number)\u{00A0}replies").foregroundStyle(.accent)
         let verb = count == 1 ? "is" : "are"
         let tail: Text = switch hot {
         case 0: Text(".")
         case _ where count == 1: Text(", and it's \(Text("hot").foregroundStyle(.hot)).")
-        case _ where hot >= count: Text(", all of them \(Text("hot").foregroundStyle(.hot)).")
-        default: Text(", \(Text("\(hot)").foregroundStyle(.hot)) of them hot.")
+        case _ where hot >= count: Text(", all\u{00A0}of\u{00A0}them\u{00A0}\(Text("hot").foregroundStyle(.hot)).")
+        default: Text(", \(Text("\(hot)").foregroundStyle(.hot))\u{00A0}of\u{00A0}them\u{00A0}hot.")
         }
         return Text("\(replies) \(verb) waiting on you\(tail)")
     }
