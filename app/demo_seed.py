@@ -36,7 +36,7 @@ VIDEOS = [
     "https://www.w3schools.com/html/mov_bbb.mp4",
 ]
 # The matches and swipe profiles with a video, and which clip.
-_VIDEO_OF = {"maya": 0, "priya": 1, "casey": 0, "jamie": 1, "ava": 0, "lena": 1}
+_VIDEO_OF = {"maya": 0, "priya": 1, "casey": 0, "jamie": 1, "ava": 0, "lena": 1, "maren": 1, "hana": 0}
 
 
 def _media(key: str, wide: bool) -> list[str]:
@@ -398,7 +398,233 @@ CANDIDATES = [
         "pass",
         "Smokes, which is one of your dealbreakers.",
     ),
+    (
+        "maren",
+        "Maren",
+        "hinge",
+        30,
+        3,
+        "Trail runner who will absolutely stop for a pastry halfway.",
+        "like",
+        "Outdoorsy, close by and wants something serious.",
+    ),
+    (
+        "dani",
+        "Dani",
+        "bumble",
+        28,
+        7,
+        "ER nurse. Dark humour, soft heart, strong coffee.",
+        "like",
+        "Looking for a relationship, and her humour matches yours.",
+    ),
+    (
+        "jules",
+        "Jules",
+        "hinge",
+        31,
+        11,
+        "Ceramicist and part-time DJ. Sundays are for the flea market.",
+        "like",
+        "Creative and curious; a little further out.",
+    ),
+    (
+        "rosa",
+        "Rosa",
+        "bumble",
+        27,
+        2,
+        "New in town. Show me your favourite bodega cat.",
+        "like",
+        "Lives two miles away and is looking for something long-term.",
+    ),
+    (
+        "hana",
+        "Hana",
+        "hinge",
+        33,
+        5,
+        "Climbing gym regular, bad at chess, good at road trips.",
+        "like",
+        "Climbs like you do, and wants kids someday too.",
+    ),
+    (
+        "beth",
+        "Beth",
+        "bumble",
+        29,
+        60,
+        "Just here to see what's out there, nothing serious.",
+        "pass",
+        "Wants something casual, and lives an hour away.",
+    ),
+    (
+        "mila",
+        "Mila",
+        "hinge",
+        26,
+        4,
+        "Grad student in marine biology. Will talk about octopuses for hours.",
+        "like",
+        "Curious and close by; you both list the ocean.",
+    ),
+    (
+        "sage",
+        "Sage",
+        "bumble",
+        32,
+        8,
+        "Yoga teacher, home cook, weekend camper.",
+        "like",
+        "Active outdoors and looking for a partner.",
+    ),
+    (
+        "tess",
+        "Tess",
+        "hinge",
+        30,
+        14,
+        "Social smoker, full-time adventurer.",
+        "pass",
+        "Smokes, which is one of your dealbreakers.",
+    ),
+    (
+        "cleo",
+        "Cleo",
+        "hinge",
+        28,
+        6,
+        "Lawyer by day, salsa dancer by night. Teach me your best joke.",
+        "like",
+        "Wants something serious; her prompts are playful like yours.",
+    ),
 ]
+
+# What each swipe profile's dating app shows beyond the bio (`MatchProfile` in app/cards.py): Hinge shows prompts,
+# Bumble mostly facts, as the apps themselves do.
+CANDIDATE_PROFILES: dict[str, dict] = {
+    "ava": {
+        "job": "Bookseller", "city": "Park Slope",
+        "facts": ["5'6\"", "Never smokes", "Wants kids someday", "Cat person"],
+        "prompts": [
+            {"question": "The key to my heart is", "answer": "A well-chosen paperback and a good sandwich"},
+            {"question": "I'll fall for you if", "answer": "You have strong opinions on the Oxford comma"},
+            {"question": "My simple pleasures", "answer": "Rainy days, a window seat, the next chapter"},
+        ],
+    },
+    "noah": {
+        "job": "Financial analyst", "school": "Cornell", "city": "Hoboken",
+        "facts": ["6'1\"", "Sometimes drinks", "Relationship", "Skiing", "Hiking"],
+    },
+    "lena": {
+        "job": "Bartender", "city": "Bushwick",
+        "facts": ["5'5\"", "Drinks often", "Something casual"],
+        "prompts": [{"question": "I'm looking for", "answer": "Someone fun for the summer, no strings"}],
+    },
+    "zoe": {
+        "job": "Veterinary technician", "city": "Williamsburg",
+        "facts": ["5'7\"", "Never smokes", "Wants kids", "Dog person"],
+        "prompts": [
+            {"question": "We'll get along if", "answer": "You can name a 90s one-hit wonder on the spot"},
+            {"question": "My most irrational fear", "answer": "Losing trivia on a geography question"},
+            {"question": "A perfect first date", "answer": "Margaritas, then the dog park with Biscuit"},
+        ],
+    },
+    "eli": {
+        "job": "Park ranger", "city": "Beacon",
+        "facts": ["5'11\"", "Never smokes", "Relationship", "Hiking", "Camping"],
+    },
+    "nina": {
+        "job": "Pastry chef", "city": "Astoria",
+        "facts": ["5'3\"", "Never smokes", "Open to kids"],
+        "prompts": [
+            {"question": "I geek out on", "answer": "Sourdough hydration ratios. Sorry in advance"},
+            {"question": "Together, we could", "answer": "Throw a dinner party with too much bread"},
+        ],
+    },
+    "omar": {
+        "job": "Podcast producer", "city": "Crown Heights",
+        "facts": ["5'10\"", "Sometimes drinks", "Relationship", "Cycling", "Karaoke"],
+    },
+    "kira": {
+        "job": "Freelance photographer", "city": "Lower East Side",
+        "facts": ["5'8\"", "Something casual", "Travel"],
+        "prompts": [{"question": "This year, I really want to", "answer": "Surf every day in Canggu"}],
+    },
+    "theo": {
+        "job": "Architect", "school": "Pratt", "city": "Fort Greene",
+        "facts": ["6'0\"", "Never smokes", "Relationship", "Wants kids", "Design"],
+    },
+    "ivy": {
+        "job": "Sound engineer", "city": "Greenpoint",
+        "facts": ["5'6\"", "Smokes", "Drinks often"],
+        "prompts": [{"question": "My ideal Sunday", "answer": "Waking up at 2 pm, no apologies"}],
+    },
+    "maren": {
+        "job": "Physical therapist", "city": "Prospect Heights",
+        "facts": ["5'8\"", "Never smokes", "Wants kids someday", "Dog person"],
+        "prompts": [
+            {"question": "I'm convinced that", "answer": "Every long run deserves a croissant"},
+            {"question": "Green flags I look out for", "answer": "You say yes to a 6 am hike"},
+            {"question": "Two truths and a lie", "answer": "I've run a marathon, I hate cinnamon, I own 11 plants"},
+        ],
+    },
+    "dani": {
+        "job": "ER nurse", "school": "Hunter College", "city": "Harlem",
+        "facts": ["5'4\"", "Sometimes drinks", "Relationship", "Coffee", "True crime"],
+    },
+    "jules": {
+        "job": "Ceramicist", "city": "Ridgewood",
+        "facts": ["5'9\"", "Never smokes", "Open to kids"],
+        "prompts": [
+            {"question": "Let's debate this topic", "answer": "Vinyl sounds better and I can prove it"},
+            {"question": "I'll pick the bar if", "answer": "You pick the flea market stall"},
+        ],
+    },
+    "rosa": {
+        "job": "UX researcher", "city": "Carroll Gardens",
+        "facts": ["5'3\"", "Never smokes", "Relationship", "Cats", "Brunch"],
+    },
+    "hana": {
+        "job": "Software engineer", "school": "Columbia", "city": "Gowanus",
+        "facts": ["5'5\"", "Never smokes", "Wants kids", "Climbing"],
+        "prompts": [
+            {"question": "My greatest strength", "answer": "Packing a car for a road trip like it's Tetris"},
+            {"question": "You should leave a comment if", "answer": "You know a crag within two hours of the city"},
+            {"question": "I want someone who", "answer": "Will belay me and also let me win at chess, sometimes"},
+        ],
+    },
+    "beth": {
+        "job": "Real estate agent", "city": "Stamford",
+        "facts": ["5'7\"", "Drinks often", "Something casual"],
+    },
+    "mila": {
+        "job": "Marine biology PhD student", "school": "NYU", "city": "East Village",
+        "facts": ["5'2\"", "Never smokes", "Open to kids", "Vegetarian"],
+        "prompts": [
+            {"question": "I geek out on", "answer": "Octopuses. They have three hearts and no patience"},
+            {"question": "Weirdest gift I have given or received", "answer": "A jar of sand from every beach I've visited"},
+        ],
+    },
+    "sage": {
+        "job": "Yoga teacher", "city": "Ditmas Park",
+        "facts": ["5'6\"", "Never smokes", "Relationship", "Camping", "Cooking"],
+    },
+    "tess": {
+        "job": "Travel writer", "city": "Chelsea",
+        "facts": ["5'7\"", "Smokes socially", "Something casual"],
+        "prompts": [{"question": "My most spontaneous moment", "answer": "Booked a one-way to Lisbon on a Tuesday"}],
+    },
+    "cleo": {
+        "job": "Associate at a law firm", "school": "Fordham Law", "city": "Upper West Side",
+        "facts": ["5'5\"", "Sometimes drinks", "Wants kids someday", "Dancing"],
+        "prompts": [
+            {"question": "Do you agree or disagree that", "answer": "Salsa is a better first date than drinks"},
+            {"question": "The quickest way to my heart", "answer": "A joke so bad it's good"},
+            {"question": "I'm known for", "answer": "Closing arguments at the dinner table"},
+        ],
+    },
+}
 
 
 def _remove_swipes(db: Connection, user_id: int) -> None:
@@ -425,9 +651,9 @@ def seed_swipes(db: Connection, user_id: int) -> dict[str, int]:
             text(
                 """
                 INSERT INTO swipe_candidates (user_id, app, profile_id, name, bio, photos, age, distance_mi,
-                                              suggestion, reason, source)
+                                              profile, suggestion, reason, source)
                 VALUES (:user_id, :app, :profile_id, :name, :bio, CAST(:photos AS jsonb), :age, :distance,
-                        :suggestion, :reason, 'model')
+                        CAST(:profile AS jsonb), :suggestion, :reason, 'model')
                 RETURNING id
                 """
             ),
@@ -440,6 +666,7 @@ def seed_swipes(db: Connection, user_id: int) -> dict[str, int]:
                 "photos": json.dumps(_media(key, wide=False)),
                 "age": age,
                 "distance": distance,
+                "profile": json.dumps({"bio": bio, "age": age, "distance_mi": distance, **CANDIDATE_PROFILES[key]}),
                 "suggestion": suggestion,
                 "reason": reason,
             },
