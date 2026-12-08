@@ -41,6 +41,9 @@ struct Greeting: Equatable {
         }
     }
 
+    /// The opener for this moment, before a greeting is picked.
+    static var openerNow: String { opener(part(hour: Calendar.current.component(.hour, from: .now))) }
+
     static func opener(_ part: Part) -> String {
         switch part {
         case .morning: "Good morning"
@@ -94,20 +97,24 @@ struct Greeting: Equatable {
     }
 }
 
-/// The greeting over Today's count: the opener large in New York, the line under it.
+/// Today's header: the greeting's opener large in New York, its line under it once picked.
 struct GreetingRow: View {
-    let greeting: Greeting
+    let opener: String
+    let line: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(greeting.opener)
-                .font(.system(.title, design: .serif, weight: .semibold))
-            Text(greeting.line)
-                .font(.system(.body, design: .serif))
+        VStack(alignment: .leading, spacing: 6) {
+            Text(opener)
+                .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(line ?? " ")
+                .font(.system(.title3, design: .serif))
                 .foregroundStyle(.secondaryText)
+                .opacity(line == nil ? 0 : 1)  // holds its place, so nothing jumps when the line comes in
+                .animation(.easeInOut(duration: 0.4), value: line)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 12)
         .accessibilityElement(children: .combine)
-        .transition(.opacity)
     }
 }
