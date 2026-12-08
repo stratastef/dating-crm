@@ -246,7 +246,8 @@ struct GuidedTourOverlay: View {
 }
 
 /// The bubble's pointer: a small triangle, its tip up (the bubble is below its anchor) or down.
-private struct Pointer: Shape {
+// `nonisolated`: `Shape` is not main-actor isolated, and the app defaults to the main actor.
+nonisolated private struct Pointer: Shape {
     let up: Bool
 
     func path(in rect: CGRect) -> Path {
