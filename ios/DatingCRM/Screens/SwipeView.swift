@@ -410,7 +410,7 @@ private struct CandidateRow: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Opens the full profile")
-                .accessibilityAction(perform: open)
+                .accessibilityAction { open() }
                 VStack(alignment: .leading, spacing: 2) {
                     AIMarker(.suggests)
                     Text("\(Text(candidate.suggestion.title).bold()). \(candidate.reason)")
