@@ -1,26 +1,29 @@
 import SwiftUI
 import WebKit
 
-/// Sign in to Tinder inside the app: tinder.com in a web view. Tinder runs its own sign-in (phone code, Apple,
-/// Facebook, its own bot checks), so nothing here imitates its login API. Once signed in, tinder.com calls
-/// api.gotinder.com with the session token in the `X-Auth-Token` header; a script catches that header, and
-/// reads `TinderWeb/APIToken` from local storage as a second source. The app never sees the password.
+/// Sign in to Tinder inside the app: tinder.com in a web view, which goes straight to its "Log in" dialog. Tinder
+/// runs its own sign-in (phone code, Apple, Facebook, its own bot checks), so nothing here imitates its login API.
+/// Once signed in, tinder.com calls api.gotinder.com with the session token in the `X-Auth-Token` header; a script
+/// catches that header and tinder.com's other headers (device and version IDs), and reads `TinderWeb/APIToken`
+/// from local storage as a second source. Each token is checked against Tinder before it is handed over, so a
+/// token from before sign-in is never sent. The app never sees the password.
 struct TinderSignInView: View {
-    /// Called once with the session token. The caller submits it and closes this view.
-    let onToken: (String) -> Void
+    /// Called once with a session token Tinder accepted, and the headers it needed with it (nil: the token alone).
+    let onToken: (String, [String: String]?) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var loading = true
+    @State private var note: String?
 
     var body: some View {
         NavigationStack {
-            TinderWebView(loading: $loading, onToken: onToken)
+            TinderWebView(loading: $loading, note: $note, onToken: onToken)
                 .ignoresSafeArea(edges: .bottom)
                 .overlay(alignment: .top) {
                     if loading { ProgressView().padding(.top, 24) }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    Text("Use your phone number or Apple. Google sign-in doesn't work inside other apps.")
+                    Text(note ?? "Use your phone number or Apple. Google sign-in doesn't work inside other apps.")
                         .font(.footnote)
                         .fontDesign(.serif)
                         .foregroundStyle(.secondaryText)
@@ -44,7 +47,8 @@ struct TinderSignInView: View {
 /// hands over a stale token, and nothing of Tinder's stays on the phone after the sheet closes.
 private struct TinderWebView: UIViewRepresentable {
     @Binding var loading: Bool
-    let onToken: (String) -> Void
+    @Binding var note: String?
+    let onToken: (String, [String: String]?) -> Void
 
     static let handlerName = "goodhourToken"
 
@@ -87,6 +91,7 @@ private struct TinderWebView: UIViewRepresentable {
         let parent: TinderWebView
         weak var container: UIView?
         private var delivered = false
+        private var tried: Set<String> = []
 
         init(_ parent: TinderWebView) { self.parent = parent }
 
@@ -102,9 +107,35 @@ private struct TinderWebView: UIViewRepresentable {
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard !delivered, let token = TinderTokenScript.clean(message.body) else { return }
+            guard !delivered, let found = TinderTokenScript.parse(message.body), !tried.contains(found.token) else { return }
+            tried.insert(found.token)
+            Task { await check(found) }
+        }
+
+        /// Hands the token over only once Tinder accepts it: first alone, as the server's sync sends it, then with
+        /// tinder.com's other headers. A token Tinder refuses (one from before sign-in) is skipped.
+        private func check(_ found: TinderTokenScript.Found) async {
+            var status = await TinderTokenScript.profileStatus(token: found.token, headers: [:])
+            if status == 200 {
+                deliver(found.token, nil)
+                return
+            }
+            if !found.headers.isEmpty {
+                status = await TinderTokenScript.profileStatus(token: found.token, headers: found.headers)
+                if status == 200 {
+                    deliver(found.token, found.headers)
+                    return
+                }
+            }
+            if !delivered {
+                parent.note = "Tinder refused that session (\(status.map(String.init) ?? "no answer")). Finish signing in, or tap Cancel and paste a token instead."
+            }
+        }
+
+        private func deliver(_ token: String, _ headers: [String: String]?) {
+            guard !delivered else { return }
             delivered = true
-            parent.onToken(token)
+            parent.onToken(token, headers)
         }
 
         // Apple and Facebook sign in in a pop-up window: show it over the page until it closes itself.
@@ -149,63 +180,118 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// The script that finds the session token on tinder.com, and the check on what it posts.
+/// The script that finds the session token on tinder.com, the check of what it posts, and the check with Tinder.
 enum TinderTokenScript {
+    struct Found: Equatable {
+        let token: String
+        let headers: [String: String]
+    }
+
     static let source = """
     (function () {
-      var sent = null;
-      function post(value) {
-        if (typeof value !== 'string' || value.length < 16 || value === sent) return;
-        sent = value;
-        try { window.webkit.messageHandlers.\(TinderWebView.handlerName).postMessage(value); } catch (e) {}
+      var lastHeaders = {};
+      var sent = {};
+      function post(token, headers) {
+        if (typeof token !== 'string' || token.length < 16) return;
+        var key = token + JSON.stringify(headers || {});
+        if (sent[key]) return;
+        sent[key] = true;
+        try {
+          window.webkit.messageHandlers.\(TinderWebView.handlerName).postMessage({ token: token, headers: headers || {} });
+        } catch (e) {}
       }
       function isTinderAPI(url) {
         try { return /(^|\\.)gotinder\\.com$/.test(new URL(url, location.href).hostname); } catch (e) { return false; }
       }
-      function fromHeaders(headers) {
-        if (!headers) return null;
-        if (typeof Headers !== 'undefined' && headers instanceof Headers) return headers.get('X-Auth-Token');
-        if (Array.isArray(headers)) {
-          for (var i = 0; i < headers.length; i++) {
-            if (String(headers[i][0]).toLowerCase() === 'x-auth-token') return headers[i][1];
-          }
-          return null;
+      function toObject(headers) {
+        var out = {};
+        if (!headers) return out;
+        if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+          headers.forEach(function (value, name) { out[String(name).toLowerCase()] = String(value); });
+        } else if (Array.isArray(headers)) {
+          headers.forEach(function (pair) { out[String(pair[0]).toLowerCase()] = String(pair[1]); });
+        } else {
+          for (var name in headers) { out[String(name).toLowerCase()] = String(headers[name]); }
         }
-        for (var key in headers) { if (key.toLowerCase() === 'x-auth-token') return headers[key]; }
-        return null;
+        return out;
+      }
+      function seen(headers) {
+        var token = headers['x-auth-token'];
+        if (!token) return;
+        delete headers['x-auth-token'];
+        lastHeaders = headers;
+        post(token, headers);
       }
       var originalFetch = window.fetch;
       if (originalFetch) {
         window.fetch = function (input, init) {
           try {
             var url = typeof input === 'string' ? input : (input && input.url);
-            if (isTinderAPI(url)) post(fromHeaders(init && init.headers) || fromHeaders(input && input.headers));
+            if (isTinderAPI(url)) {
+              var headers = toObject(input && input.headers);
+              var own = toObject(init && init.headers);
+              for (var name in own) headers[name] = own[name];
+              seen(headers);
+            }
           } catch (e) {}
           return originalFetch.apply(this, arguments);
         };
       }
       var open = XMLHttpRequest.prototype.open;
       var setHeader = XMLHttpRequest.prototype.setRequestHeader;
+      var send = XMLHttpRequest.prototype.send;
       XMLHttpRequest.prototype.open = function (method, url) {
-        try { this.__goodhourTinder = isTinderAPI(url); } catch (e) {}
+        try { this.__goodhour = isTinderAPI(url) ? {} : null; } catch (e) {}
         return open.apply(this, arguments);
       };
       XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
-        try { if (this.__goodhourTinder && String(name).toLowerCase() === 'x-auth-token') post(value); } catch (e) {}
+        try { if (this.__goodhour) this.__goodhour[String(name).toLowerCase()] = String(value); } catch (e) {}
         return setHeader.apply(this, arguments);
       };
+      XMLHttpRequest.prototype.send = function () {
+        try { if (this.__goodhour) seen(this.__goodhour); } catch (e) {}
+        return send.apply(this, arguments);
+      };
       setInterval(function () {
-        try { post(localStorage.getItem('TinderWeb/APIToken')); } catch (e) {}
+        try { post(localStorage.getItem('TinderWeb/APIToken'), lastHeaders); } catch (e) {}
       }, 1000);
+      // Straight to sign-in: on the signed-out home page, open its "Log in" dialog once.
+      var clicked = false;
+      var tries = 0;
+      var timer = setInterval(function () {
+        tries += 1;
+        if (clicked || tries > 40 || location.pathname.indexOf('/app/') === 0) { clearInterval(timer); return; }
+        var candidates = document.querySelectorAll('a, button, [role="button"]');
+        for (var i = 0; i < candidates.length; i++) {
+          var label = (candidates[i].textContent || '').trim().toLowerCase();
+          if (label === 'log in' || label === 'login' || label === 'sign in') {
+            clicked = true;
+            candidates[i].click();
+            clearInterval(timer);
+            return;
+          }
+        }
+      }, 500);
     })();
     """
 
-    /// The token as the server wants it: a string, without the JSON quotes local storage may keep around it.
-    static func clean(_ body: Any) -> String? {
-        guard var token = body as? String else { return nil }
+    /// What the script posted, if it holds a token: without the JSON quotes local storage may keep around it.
+    static func parse(_ body: Any) -> Found? {
+        guard let message = body as? [String: Any], var token = message["token"] as? String else { return nil }
         token = token.trimmingCharacters(in: .whitespacesAndNewlines)
         if token.count >= 2, token.hasPrefix("\""), token.hasSuffix("\"") { token = String(token.dropFirst().dropLast()) }
         guard token.count >= 16, !token.contains(where: \.isWhitespace) else { return nil }
-        return token
+        let headers = (message["headers"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
+        return Found(token: token, headers: headers.filter { $0.key != "x-auth-token" })
+    }
+
+    /// Tinder's HTTP status for the signed-in profile with this token: 200 means it is signed in. Nil: no answer.
+    static func profileStatus(token: String, headers: [String: String]) async -> Int? {
+        var request = URLRequest(url: URL(string: "https://api.gotinder.com/v2/profile?include=user")!)
+        request.timeoutInterval = 15
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        request.setValue(token, forHTTPHeaderField: "X-Auth-Token")
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return nil }
+        return (response as? HTTPURLResponse)?.statusCode
     }
 }

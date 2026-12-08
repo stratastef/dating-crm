@@ -4,17 +4,17 @@
 
 ## Sign in to Tinder in the app
 
-Connect or Reconnect for Tinder (You > Connected apps, and both setup steps that connect an app) opens `ConnectAppSheet`, whose first action is **Sign in to Tinder**. It shows tinder.com in a full-screen web view (`TinderSignInView`), and Tinder runs its own sign-in there: phone code, Apple or Facebook, with its own bot checks. Nothing in the app imitates Tinder's login API, which sits behind device and captcha checks.
+Connect or Reconnect for Tinder (You > Connected apps, and both setup steps that connect an app) opens `ConnectAppSheet`, whose first action is **Sign in to Tinder**. It shows tinder.com in a full-screen web view (`TinderSignInView`) and clicks the home page's "Log in" once, so the sign-in dialog opens at once. Tinder runs its own sign-in there: phone code, Apple or Facebook, with its own bot checks. Nothing in the app imitates Tinder's login API, which sits behind device and captcha checks.
 
-A script added at document start (`TinderTokenScript`) catches the `X-Auth-Token` header on tinder.com's own `fetch` and `XMLHttpRequest` calls to `*.gotinder.com`, and reads `TinderWeb/APIToken` from local storage every second as a second source. The first token found is sent to `PUT /connectors/tinder/token`, and the web view closes. The password never reaches the app or the server.
+A script added at document start (`TinderTokenScript`) catches the `X-Auth-Token` header, and tinder.com's other request headers (device and version IDs), on its own `fetch` and `XMLHttpRequest` calls to `*.gotinder.com`. It also reads `TinderWeb/APIToken` from local storage every second. Each token found is checked with `GET /v2/profile?include=user`, first alone and then with those headers, and only one Tinder answers `200` to is handed over: a token from before sign-in is skipped and the page says Tinder refused it. The token goes to `PUT /connectors/tinder/token` as `{"token", "headers"}`, with `headers` only when Tinder needed them. The server keeps the headers with the token in the vault (`pack_session()`, minus browser headers such as cookies) and sends them on every call. The sheet then watches `GET /connectors` for 8 s and shows the first sync's error instead of closing when Tinder refuses the server. The password never reaches the app or the server.
 
 - The web view uses a fresh, non-persistent data store each time: no stale token from an earlier session, and nothing of Tinder's stays on the phone.
 - Its user agent adds `Version/<iOS> Mobile/15E148 Safari/604.1`, as mobile Safari does, so tinder.com shows its web sign-in and not an App Store prompt.
 - Pop-up windows (Apple, Facebook) open over the page and close themselves; links to `tinder://` or the App Store are cancelled.
 - Google refuses sign-in inside an embedded web view, so the sheet says to use a phone number or Apple.
-- If no token arrives or the connect call fails, the sheet shows the error; **Paste a session token instead** reveals the steps below.
+- If no token is accepted or the connect call fails, the sheet shows the error; **Paste a session token instead** reveals the steps below.
 
-Not yet checked against a real account (issue #62): that tinder.com's web sign-in works in the web view, which sign-in methods work, and that the header or the storage key carries the token.
+First real-account test (2026-12-08): the sign-in finished but the connection broke almost at once, and the page opened on the home page instead of the sign-in. The header capture, the check with Tinder and the "Log in" click came from that. Still to confirm: which of the token alone or the token with headers Tinder accepts from the server, and whether it accepts the server's address at all.
 
 ## Paste your token instead
 

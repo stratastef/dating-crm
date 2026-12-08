@@ -384,8 +384,15 @@ struct APIClient {
 
     /// Stores the app's session token on the server, which turns its connector on and syncs now. `404`: the
     /// app has no connector.
-    func connect(app: String, token: String) async throws {
-        try await data("PUT", "connectors/\(app)/token", body: Self.encoder.encode(["token": token]))
+    /// `headers`: the other headers the app's web client sent with the token (in-app Tinder sign-in). The server
+    /// sends them back to the app on every call. Names are lowercase, so the snake-case key strategy leaves them be.
+    func connect(app: String, token: String, headers: [String: String]? = nil) async throws {
+        try await data("PUT", "connectors/\(app)/token", body: Self.encoder.encode(SessionToken(token: token, headers: headers)))
+    }
+
+    private struct SessionToken: Encodable {
+        let token: String
+        let headers: [String: String]?
     }
 
     /// Keeps the app copilot-only: the server deletes its session token and stops syncing, sending and

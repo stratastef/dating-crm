@@ -50,9 +50,9 @@ struct ConnectAppSheet: View {
                 }
             }
             .fullScreenCover(isPresented: $signingIn) {
-                TinderSignInView { token in
+                TinderSignInView { token, headers in
                     signingIn = false
-                    Task { await connect(token) }
+                    Task { await connect(token, headers: headers) }
                 }
             }
         }
@@ -120,15 +120,35 @@ struct ConnectAppSheet: View {
         }
     }
 
-    private func connect(_ token: String) async {
+    private func connect(_ token: String, headers: [String: String]? = nil) async {
         connecting = true
         defer { connecting = false }
         do {
-            try await client.connect(app: app, token: token)
-            onConnected()
-            dismiss()
+            try await client.connect(app: app, token: token, headers: headers)
         } catch {
             self.error = error.localizedDescription
+            return
         }
+        // The server syncs at once. If Tinder refuses the server, say so here rather than closing on a
+        // connection that is already broken.
+        if let refused = await firstSyncRefusal() {
+            self.error = refused
+            return
+        }
+        onConnected()
+        dismiss()
+    }
+
+    /// The reason the first sync failed, if the app turns broken within a few seconds of connecting.
+    private func firstSyncRefusal() async -> String? {
+        for _ in 0..<4 {
+            try? await Task.sleep(for: .seconds(2))
+            guard let state = try? await client.connectedApps().first(where: { $0.app == app }) else { continue }
+            if state.state == .broken {
+                let detail = state.alert?.error ?? state.alert?.reason ?? "it refused the session"
+                return "\(name) signed you in, but refused Goodhour's server: \(detail). Try again, or paste a token."
+            }
+        }
+        return nil
     }
 }

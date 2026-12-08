@@ -10,7 +10,7 @@ from datetime import date
 
 import httpx
 
-from app.connectors import Connector
+from app.connectors import Connector, unpack_session
 
 PAGE_SIZE = 60
 
@@ -120,9 +120,11 @@ class TinderConnector(Connector):
             client.get(f"/{direction}/{profile_id}").raise_for_status()
 
     def _client(self, token: str) -> httpx.Client:
+        # In-app sign-in also stores tinder.com's own device and version headers with the token.
+        token, extra = unpack_session(token)
         return httpx.Client(
             base_url="https://api.gotinder.com",
-            headers={"X-Auth-Token": token},
+            headers={**extra, "X-Auth-Token": token},
             transport=self.transport,
             timeout=30,
         )
