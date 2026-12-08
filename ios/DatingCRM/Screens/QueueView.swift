@@ -12,8 +12,11 @@ struct QueueView: View {
     @State private var haptic: Haptic?
     /// The match whose full profile is open, from a tap on their face.
     @State private var profile: Card?
+    /// The swipe profile a paid item is for, by candidate ID, from a tap on their face.
+    @State private var candidate: Int?
     /// The profile grows out of the tapped item and shrinks back into it.
     @Namespace private var zoom
+    @State private var position = ScrollPosition(edge: .top)
 
     init(client: APIClient) {
         self.client = client
@@ -22,7 +25,10 @@ struct QueueView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 14) {
+            // Not lazy: a lazy stack sizes its items again after a refresh replaces them, and the scroll view's
+            // content size changing while it springs back left the items parked below the title (Stefan's video).
+            // Review holds a handful of items, so building them all at once costs nothing.
+            VStack(spacing: 14) {
                 if let error = review.error {
                     ErrorRow(text: error) { await review.load() }
                 }
@@ -78,6 +84,7 @@ struct QueueView: View {
             }
             .padding(.horizontal, 14)
         }
+        .scrollPosition($position)
         .navigationTitle("Review")
         .navigationDestination(for: Card.self) { card in
             CardDetailView(client: client, card: card) { _ in }
@@ -85,17 +92,20 @@ struct QueueView: View {
         // A page of its own, not a sheet: it zooms out of the item's photo, and a swipe back (or down) puts it back.
         .navigationDestination(item: $profile) { card in
             ReviewProfile(client: client, card: card)
-                .navigationTransition(.zoom(sourceID: card.id, in: zoom))
+                .navigationTransition(.zoom(sourceID: ZoomID.card(card.id), in: zoom))
+        }
+        // A paid item's profile opens the same way, so every profile in Review looks and moves alike.
+        .navigationDestination(item: $candidate) { id in
+            CandidateProfile(client: client, candidateID: id)
+                .navigationTransition(.zoom(sourceID: ZoomID.candidate(id), in: zoom))
         }
         .environment(\.openProfile) { profile = $0 }
+        .environment(\.openCandidate) { candidate = $0 }
         .environment(\.profileZoom, zoom)
         .refreshable {
-            // The queue comes back in about 0.2 s, while the spinner is still settling in and the finger is often
-            // still down. Ending a refresh that early can leave the spinner stuck, so it runs at least `minimum`.
             // The load has its own task, so a view update during the refresh cannot cancel it.
-            async let minimum: Void? = try? Task.sleep(for: Self.minimumRefresh)
             await Task { await review.load() }.value
-            _ = await minimum
+            settle()
         }
         .task { await review.load() }
         .toast($toast)
@@ -106,8 +116,14 @@ struct QueueView: View {
 }
 
 extension QueueView {
-    /// How long a pull to refresh runs at the least: long enough for the spinner to settle before it ends.
-    static let minimumRefresh: Duration = .milliseconds(800)
+    /// After a refresh: once the spinner has gone, the list springs back to the top if it is still pulled down,
+    /// whatever left it there. A refresh only starts at the top, so this never moves the user's place.
+    private func settle() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            withAnimation(.snappy) { position.scrollTo(edge: .top) }
+        }
+    }
 }
 
 private extension QueueItem {
@@ -118,8 +134,15 @@ private extension QueueItem {
 extension EnvironmentValues {
     /// Opens a match's full profile: set by `QueueView`, called by a tap on the face of an item.
     @Entry var openProfile: (Card) -> Void = { _ in }
-    /// Where the profile's zoom starts: each item's photo is a source, by card ID.
+    /// Opens the swipe profile a paid item is for, by candidate ID.
+    @Entry var openCandidate: (Int) -> Void = { _ in }
+    /// Where the profile's zoom starts: each item's photo is a source (`ZoomID`).
     @Entry var profileZoom: Namespace.ID? = nil
+}
+
+/// Which item a profile zooms out of.
+private enum ZoomID: Hashable {
+    case card(Int), candidate(Int)
 }
 
 /// A match's full profile, pushed from Review. Open chat pushes their card on top, so Back returns to the profile.
@@ -145,12 +168,14 @@ private struct PhotoCard<Plate: View>: View {
     let name: String
     let photo: URL?
     var card: Card? = nil
-    var open: (() -> Void)? = nil
+    /// For a paid item: the swipe profile it is for.
+    var candidateID: Int? = nil
     @ViewBuilder let plate: Plate
 
     /// The open height above the plate, where the face is framed.
     private static var window: CGFloat { 250 }
     @Environment(\.openProfile) private var openProfile
+    @Environment(\.openCandidate) private var openCandidate
     @Environment(\.profileZoom) private var zoom
 
     var body: some View {
@@ -168,7 +193,7 @@ private struct PhotoCard<Plate: View>: View {
             .padding(.top, Self.window - 10)  // the face shows above the plate
             .background { FacePhoto(name: name, photo: photo, window: Self.window) }
             .clipShape(.rect(cornerRadius: 30))
-            .zoomSource(id: card?.id, in: zoom)
+            .zoomSource(id: card.map { ZoomID.card($0.id) } ?? candidateID.map { ZoomID.candidate($0) }, in: zoom)
             // Over the face only, so the plate's buttons and the draft keep their own taps.
             .overlay(alignment: .top) { face }
     }
@@ -180,8 +205,8 @@ private struct PhotoCard<Plate: View>: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(name)'s profile")
                 .accessibilityHint("Opens the full profile")
-        } else if let open {
-            Button(action: open) { FaceTarget() }
+        } else if let candidateID {
+            Button { openCandidate(candidateID) } label: { FaceTarget() }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(name)'s profile")
         }
@@ -190,7 +215,7 @@ private struct PhotoCard<Plate: View>: View {
 
 private extension View {
     /// The start of the profile's zoom, for an item with a card.
-    @ViewBuilder func zoomSource(id: Int?, in namespace: Namespace.ID?) -> some View {
+    @ViewBuilder func zoomSource(id: ZoomID?, in namespace: Namespace.ID?) -> some View {
         if let id, let namespace {
             matchedTransitionSource(id: id, in: namespace) { $0.clipShape(.rect(cornerRadius: 30)) }
         } else {
@@ -492,11 +517,11 @@ private struct PaidItemCard: View {
     let paidItem: PaidItem
 
     @State private var busy = false
-    @State private var showsProfile = false
     @State private var approvals = 0
+    @Environment(\.openCandidate) private var openCandidate
 
     var body: some View {
-        PhotoCard(name: paidItem.name, photo: paidItem.photoUrl, open: paidItem.candidateID == nil ? nil : { showsProfile = true }) {
+        PhotoCard(name: paidItem.name, photo: paidItem.photoUrl, candidateID: paidItem.candidateID) {
             ItemHeader(item: item, name: paidItem.name)
             AdaptiveStack {
                 Label(paidItem.title, systemImage: "star.circle")
@@ -508,8 +533,8 @@ private struct PaidItemCard: View {
             if !paidItem.reason.isEmpty {
                 Text(paidItem.reason)
             }
-            if paidItem.candidateID != nil {
-                Button("See \(paidItem.name)'s profile", systemImage: "person.crop.rectangle") { showsProfile = true }
+            if let candidateID = paidItem.candidateID {
+                Button("See \(paidItem.name)'s profile", systemImage: "person.crop.rectangle") { openCandidate(candidateID) }
                     .frame(minHeight: 44)
             }
             AdaptiveStack(spacing: 8) {
@@ -519,11 +544,6 @@ private struct PaidItemCard: View {
                     .buttonStyle(.primaryCapsule)
             }
             .disabled(busy)
-        }
-        .sheet(isPresented: $showsProfile) {
-            if let candidateID = paidItem.candidateID {
-                CandidateProfile(client: client, candidateID: candidateID)
-            }
         }
         .haptic(.thud, trigger: approvals)
     }
@@ -552,37 +572,28 @@ private struct PaidItemCard: View {
     }
 }
 
-/// The profile a paid item is for, in `MatchProfileView`, once it is found among the waiting swipe candidates.
+/// The profile a paid item is for, in `MatchProfileView` as a page like a match's, once it is found among the
+/// waiting swipe candidates.
 private struct CandidateProfile: View {
     let client: APIClient
     let candidateID: Int
 
-    @Environment(\.dismiss) private var dismiss
     @State private var candidate: SwipeCandidate?
     @State private var error: String?
 
     var body: some View {
         Group {
             if let candidate {
-                MatchProfileView(client: client, person: .init(candidate: candidate))
-            } else {
-                NavigationStack {
-                    Group {
-                        if let error {
-                            ErrorRow(text: error) { await load() }
-                        } else {
-                            ProgressView()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                MatchProfileView(client: client, person: .init(candidate: candidate), inline: true)
+            } else if let error {
+                ErrorRow(text: error) { await load() }
                     .padding(.horizontal, 14)
-                    .navigationTitle("Profile")
-                    .toolbar {
-                        Button("Done") { dismiss() }
-                    }
-                }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
 

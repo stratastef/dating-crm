@@ -24,7 +24,8 @@ struct MatchProfileView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var read: [Inference] = []
-    @State private var enlarged: MatchPhoto.Shown?
+    /// The photo being pinched: drawn above the rest of the page while it is zoomed.
+    @State private var zoomed: URL?
 
     var body: some View {
         Group {
@@ -40,7 +41,6 @@ struct MatchProfileView: View {
                 }
             }
         }
-        .fullScreenCover(item: $enlarged) { ZoomedPhoto(shown: $0) }
         .task { await loadRead() }
     }
 
@@ -51,7 +51,9 @@ struct MatchProfileView: View {
                 ForEach(blocks) { block in
                     switch block.content {
                     case .photo(let url) where url.isVideo: ProfileVideo(url: url)
-                    case .photo(let url): MatchPhoto(name: person.name, url: url) { enlarged = $0 }
+                    case .photo(let url):
+                        MatchPhoto(name: person.name, url: url) { zoomed = $0 ? url : nil }
+                            .zIndex(zoomed == url ? 1 : 0)
                     case .prompt(let prompt): PromptCard(question: prompt.question, answer: prompt.answer)
                     case .bio(let bio): PromptCard(question: "About me", answer: bio)
                     case .facts(let facts): FactChips(facts: facts)
@@ -62,6 +64,7 @@ struct MatchProfileView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
+        .scrollDisabled(zoomed != nil)  // two fingers on a photo zoom it, they don't scroll the page
         .safeAreaBar(edge: .bottom) { bar }
     }
 
@@ -235,34 +238,27 @@ extension MatchProfileView {
 /// One photo, whole: full width at its own aspect ratio, never cropped. 4:5 (the dating apps' usual shape) while it
 /// loads. A tap shows it full screen.
 private struct MatchPhoto: View {
-    struct Shown: Identifiable {
-        let url: URL
-        let name: String
-        var id: URL { url }
-    }
-
     let name: String
     let url: URL
-    let enlarge: (Shown) -> Void
+    /// True while the user pinches it, false once it is back in place.
+    let zooming: (Bool) -> Void
 
     var body: some View {
         AsyncImage(url: url) { phase in
             switch phase {
             case .success(let image):
-                Button { enlarge(Shown(url: url, name: name)) } label: {
-                    image.resizable().scaledToFit().blurredFace()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Photo of \(name)")
-                .accessibilityHint("Shows it full screen")
+                image.resizable().scaledToFit().blurredFace()
+                    .accessibilityLabel("Photo of \(name)")
+                    .clipShape(.rect(cornerRadius: 22))
+                    .pinchToZoom(zooming)
             case .failure:
                 placeholder.overlay { Image(systemName: "photo").foregroundStyle(.secondaryText) }
+                    .clipShape(.rect(cornerRadius: 22))
             default:
-                placeholder
+                placeholder.clipShape(.rect(cornerRadius: 22))
             }
         }
         .frame(maxWidth: .infinity)
-        .clipShape(.rect(cornerRadius: 22))
     }
 
     private var placeholder: some View {
@@ -438,34 +434,45 @@ struct FlowLayout: Layout {
     }
 }
 
-/// One photo on black, whole, with pinch to zoom and Close.
-private struct ZoomedPhoto: View {
-    let shown: MatchPhoto.Shown
+/// Pinch to zoom in place, as Instagram does: the photo grows from between the fingers, over the rest of the page,
+/// and springs back into its place when they let go. Nothing opens.
+private struct PinchToZoom: ViewModifier {
+    let zooming: (Bool) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
+    /// Where the fingers first met the photo: it grows from there.
+    @State private var anchor: UnitPoint = .center
+    @GestureState private var pinching = false
 
-    var body: some View {
-        AsyncImage(url: shown.url) { image in
-            image.resizable().scaledToFit()
-                .scaleEffect(scale)
-                .gesture(
-                    MagnifyGesture()
-                        .onChanged { scale = max(1, $0.magnification) }
-                        .onEnded { _ in withAnimation(.snappy) { scale = 1 } })
-        } placeholder: {
-            ProgressView().tint(.white)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black)
-        .accessibilityLabel("Photo of \(shown.name)")
-        .overlay(alignment: .topTrailing) {
-            Button("Close", systemImage: "xmark") { dismiss() }
-                .labelStyle(.iconOnly)
-                .font(.title3)
-                .frame(width: 44, height: 44)
-                .glassEffect(.regular, in: .circle)
-                .padding(16)
-        }
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(scale, anchor: anchor)
+            .gesture(
+                MagnifyGesture()
+                    .updating($pinching) { _, state, _ in state = true }
+                    .onChanged { value in
+                        if scale == 1 { anchor = value.startAnchor }
+                        scale = min(max(1, value.magnification), 4)
+                    }
+            )
+            // Ended or cancelled, the photo springs back; the page draws it on top until it has landed.
+            .onChange(of: pinching) { _, now in
+                if now {
+                    zooming(true)
+                } else {
+                    withAnimation(.spring(duration: 0.35, bounce: 0.2)) {
+                        scale = 1
+                    } completion: {
+                        zooming(false)
+                    }
+                }
+            }
+            .accessibilityHint("Pinch to zoom")
+    }
+}
+
+private extension View {
+    func pinchToZoom(_ zooming: @escaping (Bool) -> Void) -> some View {
+        modifier(PinchToZoom(zooming: zooming))
     }
 }
