@@ -150,7 +150,7 @@ struct GuidedTourOverlay: View {
         .ignoresSafeArea()
         .onChange(of: selection) { _, tab in
             // The tap the step waited for.
-            if tab == step.tab { haptic = Haptic(.tick) }
+            if tab == step.tab { haptic = Haptic(.tap) }
         }
         .onAppear {
             guard !motionReduced else { return }
@@ -189,7 +189,7 @@ struct GuidedTourOverlay: View {
     private func back() {
         let previous = index - 1
         guard previous >= 0 else { return }
-        haptic = Haptic(.tick)
+        haptic = Haptic(.tap)
         index = previous
         selection = GuidedTour.steps[previous].tab
     }
@@ -282,7 +282,7 @@ struct GuidedTourCard: View {
 
     private func advance() {
         if let next = GuidedTour.next(after: index) {
-            haptic = Haptic(.tick)
+            haptic = Haptic(.tap)
             index = next
         } else {
             haptic = Haptic(.done)
