@@ -33,7 +33,7 @@ struct ScreenshotImportTests {
 
         await model.run(client: nil, image: png)
 
-        #expect(model.state == .failed("Open Dating CRM and sign in first."))
+        #expect(model.state == .failed("Open Goodhour and sign in first."))
         #expect(server.requests.isEmpty)
     }
 
@@ -41,10 +41,10 @@ struct ScreenshotImportTests {
         let model = ScreenshotImport()
 
         await model.run(client: server.client(), image: Data("not a picture".utf8))
-        #expect(model.state == .failed("This is not a picture Dating CRM can read."))
+        #expect(model.state == .failed("This is not a picture Goodhour can read."))
 
         await model.run(client: server.client(), image: nil)
-        #expect(model.state == .failed("This is not a picture Dating CRM can read."))
+        #expect(model.state == .failed("This is not a picture Goodhour can read."))
         #expect(server.requests.isEmpty)
     }
 
