@@ -4,7 +4,8 @@ import SwiftUI
 /// A match's full profile, as one long scroll the way the dating apps lay it out: the name, then photos and
 /// prompts taking turns with the facts as chips, then what Goodhour thinks (its suggestion and the match read).
 /// Photos are never cropped: each shows whole, full width at its own aspect ratio. One view for Review, Swipe and
-/// the chat; only the bar at the bottom changes (`Actions`).
+/// the chat; only the bar at the bottom changes (`Actions`). In the chat it is a page beside the thread (`inline`),
+/// so it brings no navigation bar or Close of its own.
 struct MatchProfileView: View {
     /// What the bar at the bottom offers.
     enum Actions {
@@ -19,39 +20,49 @@ struct MatchProfileView: View {
     let client: APIClient
     let person: Person
     var actions: Actions = .none
+    var inline = false
 
     @Environment(\.dismiss) private var dismiss
     @State private var read: [Inference] = []
     @State private var enlarged: MatchPhoto.Shown?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    header
-                    ForEach(blocks) { block in
-                        switch block.content {
-                        case .photo(let url) where url.isVideo: ProfileVideo(url: url)
-                        case .photo(let url): MatchPhoto(name: person.name, url: url) { enlarged = $0 }
-                        case .prompt(let prompt): PromptCard(question: prompt.question, answer: prompt.answer)
-                        case .bio(let bio): PromptCard(question: "About me", answer: bio)
-                        case .facts(let facts): FactChips(facts: facts)
+        Group {
+            if inline {
+                page
+            } else {
+                NavigationStack {
+                    page.toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close", systemImage: "xmark") { dismiss() }
                         }
                     }
-                    goodhour
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
                 }
             }
-            .safeAreaBar(edge: .bottom) { bar }
         }
         .fullScreenCover(item: $enlarged) { ZoomedPhoto(shown: $0) }
         .task { await loadRead() }
+    }
+
+    private var page: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                header
+                ForEach(blocks) { block in
+                    switch block.content {
+                    case .photo(let url) where url.isVideo: ProfileVideo(url: url)
+                    case .photo(let url): MatchPhoto(name: person.name, url: url) { enlarged = $0 }
+                    case .prompt(let prompt): PromptCard(question: prompt.question, answer: prompt.answer)
+                    case .bio(let bio): PromptCard(question: "About me", answer: bio)
+                    case .facts(let facts): FactChips(facts: facts)
+                    }
+                }
+                goodhour
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+        .safeAreaBar(edge: .bottom) { bar }
     }
 
     private var header: some View {

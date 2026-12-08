@@ -41,6 +41,6 @@ struct DateRatingSheet: View {
                 }
             }
         }
-        .sensoryFeedback(.tap, trigger: lowRatings)
+        .haptic(.tap, trigger: lowRatings)
     }
 }

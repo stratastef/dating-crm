@@ -8,6 +8,8 @@ struct DatingCRMApp: App {
     // App state lives as long as the process: the splash shows on a cold launch, never on a resume.
     @State private var splash = true
     @State private var todayLoaded = false
+    /// Set by a sign-in to whether it created the account, while the welcome shows.
+    @State private var welcome: Bool?
     @Environment(\.scenePhase) private var scenePhase
 
     /// Which of the three roots shows, for the cross-fade between them.
@@ -41,6 +43,9 @@ struct DatingCRMApp: App {
             // Sign-in, setup and the tabs cross-fade into each other instead of swapping in one frame.
             .animation(.easeInOut(duration: 0.45), value: root)
             .environment(\.todayLoaded) { todayLoaded = true }
+            .environment(\.splashShowing, splash)
+            // The guided tour starts once the splash has gone, never underneath it.
+            .environment(\.tourHeld, splash || welcome != nil)
             .overlay {
                 if splash {
                     // Only the tabs open on Today, whose data the splash waits for.
@@ -50,8 +55,22 @@ struct DatingCRMApp: App {
                     .modifier(MotionReducedReader())
                 }
             }
-            // The sign-in code accepted (or a developer sign-in), as the server answered. Sign-in itself has gone.
-            .sensoryFeedback(.done, trigger: session.client != nil) { was, now in !was && now }
+            .overlay {
+                if let newAccount = welcome {
+                    Welcome(newAccount: newAccount) {
+                        withAnimation(.easeInOut(duration: 0.3)) { welcome = nil }
+                    }
+                    .modifier(MotionReducedReader())
+                    .transition(.opacity)
+                }
+            }
+            // A sign-in, never a launch that restores the session: the welcome. Sign-in itself has gone.
+            .onChange(of: session.client != nil) { was, now in
+                if !was && now { welcome = session.isNewAccount }
+            }
+            // The sign-in code accepted (or a developer sign-in), as the server answered. A new account gets the hour
+            // from `Welcome` instead.
+            .haptic(.done, trigger: session.client != nil) { was, now in !was && now && !session.isNewAccount }
             .onChange(of: scenePhase, initial: true) { _, phase in
                 // shortcut: a stretch is lost if the app is killed in the foreground or iOS suspends it before
                 // the request is sent; store unsent stretches on disk if the dashboard needs exact hours.

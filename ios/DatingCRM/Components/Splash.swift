@@ -26,8 +26,6 @@ struct Splash: View {
 
     /// The mark's 512 grid, in points.
     private static let size: CGFloat = 120
-    /// The ring stops this far either side of the dot: the dot, the ring's round caps and a 3.5° gap.
-    private static let gap = 26.87
 
     var body: some View {
         VStack(spacing: 24) {
@@ -49,7 +47,7 @@ struct Splash: View {
         .task(id: shown) {
             guard shown != nil else { return }
             guard !motionReduced else {
-                UIImpactFeedbackGenerator(style: .soft).impactOccurred()  // just the landing
+                if HapticsSetting.isOn { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }  // just the landing
                 return
             }
             withAnimation(.easeInOut(duration: 0.52).delay(0.12)) { ring = 1 }
@@ -71,22 +69,11 @@ struct Splash: View {
         }
     }
 
-    /// The hour ring with its dot at one o'clock, on the brand kit's 512 grid: ring radius 168, stroke 56, dot radius 40.
     private var mark: some View {
-        let unit = Self.size / 512
-        return ZStack {
-            Circle()
-                .trim(from: 0, to: (360 - 2 * Self.gap) / 360 * (motionReduced ? 1 : ring))
-                .stroke(.primary, style: StrokeStyle(lineWidth: 56 * unit, lineCap: .round))
-                .rotationEffect(.degrees(30 + Self.gap - 90))  // a circle's trim starts at three o'clock
-                .frame(width: 336 * unit, height: 336 * unit)
-            Circle()
-                .fill(.accent)
-                .frame(width: 80 * unit, height: 80 * unit)
-                .scaleEffect(motionReduced ? 1 : dot)
-                .offset(x: 168 * unit * sin(.pi / 6), y: -168 * unit * cos(.pi / 6))  // one o'clock
-        }
-        .frame(width: Self.size, height: Self.size)
+        // The mark's ring spans 392 of the 512 grid, centered in the same 120 pt as before.
+        HourMark(ring: motionReduced ? 1 : ring, dot: motionReduced ? 1 : dot)
+            .frame(width: Self.size * 392 / 512, height: Self.size * 392 / 512)
+            .frame(width: Self.size, height: Self.size)
     }
 
     private struct Gate: Equatable {
@@ -111,4 +98,6 @@ struct Splash: View {
 extension EnvironmentValues {
     /// Today calls it once its first load is over, so the splash can hand over. `DatingCRMApp` sets it.
     @Entry var todayLoaded: @MainActor () -> Void = {}
+    /// True while the splash covers the app, so Today waits for it before counting up. `DatingCRMApp` sets it.
+    @Entry var splashShowing = false
 }

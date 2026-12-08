@@ -1,6 +1,6 @@
 # Motion and haptics
 
-Notes for the iOS app: the animated splash and a haptics map for the whole app. Nothing here is built yet. The app has no haptics today (no `sensoryFeedback` or feedback generators on the redesign branch), and `ios/DatingCRM/Components/Motion.swift` already reads Reduce Motion.
+Notes for the iOS app: the animated splash, the welcome, Today's count-up and a haptics map for the whole app. All of it is built; `docs/modules/ios-app-shell.md` ("Splash and haptics") lists where each haptic plays in the code.
 
 ## Animated splash
 
@@ -33,7 +33,7 @@ Duolingo answers every answer at once with the same cue each time: a sound, a co
 
 ### The vocabulary
 
-Seven system haptics and one custom pattern. Every place in the app uses one of these.
+Eight system haptics and one custom pattern. Every place in the app uses one of these.
 
 | Name | SwiftUI | Meaning |
 | --- | --- | --- |
@@ -44,7 +44,8 @@ Seven system haptics and one custom pattern. Every place in the app uses one of 
 | done | `.success` | The thing finished: sign-in code accepted, the last waiting item cleared |
 | alert | `.warning` | Needs you now, on the screen you're on: a handover fires in the open chat |
 | fail | `.error` | Something failed: send failed, a connector signed out, wrong code, AI budget reached |
-| hour | Core Haptics, `HourRing.ahap` | The brand moment: a date set, a good date rated |
+| count | `.impact(flexibility: .soft, intensity: 0.7)` | A number counting up on screen: Today's count rolling up as the app opens |
+| hour | Core Haptics, `HourRing.ahap` | The brand moment: a date set, a good date rated, and once at the welcome after the account is created |
 
 **The hour pattern** traces the mark:
 - Six light transients over about 360 ms, rising in intensity from 0.3 to 0.6 at sharpness 0.4: the ring drawing.
@@ -56,6 +57,8 @@ Seven system haptics and one custom pattern. Every place in the app uses one of 
 | Screen | Moment | Haptic |
 | --- | --- | --- |
 | Sign in | Code accepted | done |
+| Welcome | The sign-in created the account | hour, with the welcome animation |
+| Today | The count rolls up from 0 once per launch (not on a resume or tab switch) | count, one per step, 12 at most |
 | Sign in | Wrong or expired code | fail |
 | Today | The counter reaches zero because the user cleared the last item | done |
 | Review | Send a draft | press |
@@ -87,7 +90,7 @@ Seven system haptics and one custom pattern. Every place in the app uses one of 
 
 - **System haptics:** use SwiftUI's `.sensoryFeedback(_:trigger:)` on the view that changes, triggered by the state the user sees change. Don't wait for the server response. The exceptions are done and fail on sign in, which follow the server's answer.
 - **Custom pattern:** the hour pattern is the only one that needs Core Haptics. Use one small helper that loads `HourRing.ahap` into a `CHHapticEngine`, restarts the engine after a reset, and does nothing when `CHHapticEngine.capabilitiesForHardware().supportsHaptics` is false.
-- **Settings:** system haptics follow the iPhone's System Haptics switch. Optionally, add a Haptics switch under You, on by default, read by every `sensoryFeedback` through its condition closure. Check on a device whether the custom pattern honors the system switch.
+- **Settings:** a Haptics switch under You, on by default, kept on the phone. Every haptic goes through `.haptic` or `HourRing.play`, which read it. The iPhone's System Haptics and Vibration switches still win. Check on a device whether the custom pattern honors the system switch.
 - **Testing:** the Simulator plays no haptics. Check the map on a real iPhone. Each row in the table above is one manual check.
 
 ## Setup

@@ -7,6 +7,7 @@ struct PhotosView: View {
     let client: APIClient
 
     @State private var photos: [ProfilePhoto] = []
+    @State private var loaded = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var busy = false
     @State private var error: String?
@@ -17,7 +18,10 @@ struct PhotosView: View {
             if let error {
                 ErrorRow(text: error) { await run("Your photos did not load.") { photos = try await client.photos() } }
             }
-            if photos.isEmpty && !busy {
+            if !loaded && error == nil {
+                SkeletonRows(kind: .text, count: 3)
+            }
+            if loaded && photos.isEmpty && !busy {
                 Text("Add your photos, then rank them. The first one is your lead photo.")
                     .fontDesign(.serif)
                     .foregroundStyle(.secondaryText)
@@ -68,7 +72,10 @@ struct PhotosView: View {
             picked = []
             Task { await upload(items) }
         }
-        .task { await run("Your photos did not load.") { photos = try await client.photos() } }
+        .task {
+            await run("Your photos did not load.") { photos = try await client.photos() }
+            loaded = true
+        }
     }
 
     private func move(from source: IndexSet, to destination: Int) {
@@ -178,8 +185,8 @@ private struct PhotoRow: View {
                 .frame(width: 88, height: 88)
                 .clipShape(.rect(cornerRadius: 12))
                 .accessibilityLabel("Photo")
-        } else {
-            ProgressView().frame(width: 88, height: 88)
+        } else if error == nil {
+            RoundedRectangle(cornerRadius: 12).fill(.skeleton).frame(width: 88, height: 88).skeleton()
         }
     }
 
@@ -192,8 +199,8 @@ private struct PhotoRow: View {
                     .clipShape(.rect(cornerRadius: 12))
                     .frame(maxHeight: 240)
                     .accessibilityLabel(label)
-            } else {
-                ProgressView().frame(height: 160)
+            } else if error == nil {
+                RoundedRectangle(cornerRadius: 12).fill(.skeleton).frame(height: 160).skeleton()
             }
             Text(caption).font(.footnote).foregroundStyle(.secondaryText).accessibilityHidden(true)
         }

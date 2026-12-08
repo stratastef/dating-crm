@@ -26,46 +26,54 @@ struct QueueView: View {
                 if let error = review.error {
                     ErrorRow(text: error) { await review.load() }
                 }
+                if !review.loaded && review.error == nil {
+                    ForEach(0..<2, id: \.self) { SkeletonPhotoCard().accessibilityHidden($0 > 0) }
+                }
                 if review.loaded && review.items.isEmpty {
                     ContentUnavailableView("Nothing to review", systemImage: "checkmark.circle")
                         .fontDesign(.serif)
+                        .tourSpotlight(.review)
                 }
                 ForEach(review.items) { item in
-                    // Kinds this version does not know are not shown.
-                    if item.kind == "draft" || item.kind == "failed_send", let draft = item.draft {
-                        DraftItem(client: client, review: review, item: item, draft: draft) {
-                            haptic = Haptic(.tap)
-                            review.dismiss(item)
-                            toast = Toast(text: "Dismissed the draft for \(item.cardName)") { review.undo(item) }
-                        } copied: {
-                            toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
-                        } sent: { at in
-                            review.remove(item)
-                            let undo: () -> Void = { Task { await review.undoSend(item) } }
-                            if let at {  // Send at: no Undo wait, so no ring; Undo takes the scheduled send back
-                                toast = Toast(text: "Goes to \(item.cardName) \(RelativeTime.at(at))", undo: undo)
-                            } else {
-                                toast = .sending(to: item.cardName, undo: undo)
+                    Group {
+                        // Kinds this version does not know are not shown.
+                        if item.kind == "draft" || item.kind == "failed_send", let draft = item.draft {
+                            DraftItem(client: client, review: review, item: item, draft: draft) {
+                                haptic = Haptic(.tap)
+                                review.dismiss(item)
+                                toast = Toast(text: "Dismissed the draft for \(item.cardName)") { review.undo(item) }
+                            } copied: {
+                                toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
+                            } sent: { at in
+                                review.remove(item)
+                                let undo: () -> Void = { Task { await review.undoSend(item) } }
+                                if let at {  // Send at: no Undo wait, so no ring; Undo takes the scheduled send back
+                                    toast = Toast(text: "Goes to \(item.cardName) \(RelativeTime.at(at))", undo: undo)
+                                } else {
+                                    toast = .sending(to: item.cardName, undo: undo)
+                                }
                             }
+                        } else if item.kind == "copied_draft", let draft = item.draft {
+                            CopiedDraftItem(item: item, draft: draft) {
+                                haptic = Haptic(.tap)
+                                UIPasteboard.general.string = draft.text
+                                toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
+                            } clear: {
+                                haptic = Haptic(.tap)
+                                review.dismiss(item)
+                                toast = Toast(text: "Cleared the draft for \(item.cardName)") { review.undo(item) }
+                            }
+                        } else if item.kind == "handover", let cardID = item.cardID {
+                            HandoverItem(client: client, review: review, item: item, cardID: cardID) {
+                                haptic = Haptic(.tap)
+                                toast = Toast(text: "Copied")
+                            }
+                        } else if let paidItem = item.paidItem {
+                            PaidItemCard(client: client, review: review, item: item, paidItem: paidItem)
                         }
-                    } else if item.kind == "copied_draft", let draft = item.draft {
-                        CopiedDraftItem(item: item, draft: draft) {
-                            haptic = Haptic(.tap)
-                            UIPasteboard.general.string = draft.text
-                            toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
-                        } clear: {
-                            haptic = Haptic(.tap)
-                            review.dismiss(item)
-                            toast = Toast(text: "Cleared the draft for \(item.cardName)") { review.undo(item) }
-                        }
-                    } else if item.kind == "handover", let cardID = item.cardID {
-                        HandoverItem(client: client, review: review, item: item, cardID: cardID) {
-                            haptic = Haptic(.tap)
-                            toast = Toast(text: "Copied")
-                        }
-                    } else if let paidItem = item.paidItem {
-                        PaidItemCard(client: client, review: review, item: item, paidItem: paidItem)
                     }
+                    // The guided tour spotlights the first item.
+                    .tourSpotlight(.review, active: item.id == review.items.first?.id)
                 }
             }
             .padding(.horizontal, 14)
@@ -88,7 +96,7 @@ struct QueueView: View {
         .toast($toast)
         .haptic(haptic)
         // The user cleared the last waiting item: Today's count is at zero.
-        .sensoryFeedback(.done, trigger: review.cleared)
+        .haptic(.done, trigger: review.cleared)
     }
 }
 
@@ -112,6 +120,8 @@ private struct PhotoCard<Plate: View>: View {
     var open: (() -> Void)? = nil
     @ViewBuilder let plate: Plate
 
+    /// The open height above the plate, where the face is framed.
+    private static var window: CGFloat { 250 }
     @Environment(\.openProfile) private var openProfile
 
     var body: some View {
@@ -126,8 +136,8 @@ private struct PhotoCard<Plate: View>: View {
                     .glassEffect(.regular, in: .rect(cornerRadius: 24))
             }
             .padding(10)
-            .padding(.top, 200)  // the face shows above the plate
-            .background { FacePhoto(name: name, photo: photo) }
+            .padding(.top, Self.window - 10)  // the face shows above the plate
+            .background { FacePhoto(name: name, photo: photo, window: Self.window) }
             .clipShape(.rect(cornerRadius: 30))
             // Over the face only, so the plate's buttons and the draft keep their own taps.
             .overlay(alignment: .top) { face }
@@ -474,7 +484,7 @@ private struct PaidItemCard: View {
                 CandidateProfile(client: client, candidateID: candidateID)
             }
         }
-        .sensoryFeedback(.thud, trigger: approvals)
+        .haptic(.thud, trigger: approvals)
     }
 
     private func answer(approve: Bool) {

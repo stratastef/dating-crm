@@ -76,7 +76,7 @@ struct SignInView: View {
         .scrollDismissesKeyboard(.interactively)
         .tint(.primary)
         .sheet(isPresented: $showsDeveloperSignIn) { DeveloperSignInView(session: session) }
-        .sensoryFeedback(.fail, trigger: refusals)
+        .haptic(.fail, trigger: refusals)
     }
 
     private var phoneStep: some View {

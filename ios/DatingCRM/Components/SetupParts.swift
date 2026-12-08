@@ -6,7 +6,7 @@ import UIKit
 
 /// Setup's haptics, through UIKit's generators (`sensoryFeedback` did not play from the app root on the owner's
 /// iPhone). Three feels: a very light tick per typed letter, a light tick per choice, a firmer tap on Continue.
-/// They follow the Haptics switch (`haptics` in UserDefaults, on unless turned off) and the iPhone's own switches.
+/// They follow the Haptics switch (`HapticsSetting`) and the iPhone's own switches.
 @MainActor
 enum SetupHaptics {
     private static let letterGenerator = UIImpactFeedbackGenerator(style: .light)
@@ -14,7 +14,7 @@ enum SetupHaptics {
     private static let proceedGenerator = UIImpactFeedbackGenerator(style: .medium)
 
     /// The Haptics switch under You, shared with the rest of the app. Read each time: it can change any time.
-    static var isOn: Bool { UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true }
+    static var isOn: Bool { HapticsSetting.isOn }
 
     /// Intensity of a typed letter's tick: light enough that 35 a second read as texture, not a buzz.
     static let letterIntensity: CGFloat = 0.3

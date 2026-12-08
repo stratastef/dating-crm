@@ -38,6 +38,8 @@ enum Handover: String, Codable {
 struct Card: Codable, Identifiable, Hashable {
     let id: Int
     var app: String
+    /// The match's ID in the dating app; nil on a card the user added by hand.
+    var externalId: String?
     var name: String
     var stage: Stage
     var notes: String
@@ -179,7 +181,7 @@ struct SetupSummary: Codable, Equatable {
 
 /// One setup step, in the order setup runs them, and whether it is done.
 struct SetupStep: Codable, Equatable {
-    enum Step: String, Codable {
+    enum Step: String, Codable, CaseIterable {
         case datingApps = "dating_apps"
         case calendar, voice, preferences
         case swipeLayoutAndAutonomy = "swipe_layout_and_autonomy"
