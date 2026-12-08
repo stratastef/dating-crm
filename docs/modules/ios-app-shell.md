@@ -29,7 +29,7 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `Ring(left:)` | `Ring.swift` | Time left as a 22 pt accent ring, full at 1, gone at 0. Hidden from VoiceOver: the text beside it says what it counts down to. `Toast.sending` and `PlannedRing` draw it. |
 | `PlannedRing(draft:)` | `PlannedRing.swift` | A planned send's `Ring`, draining from `Draft.createdAt` to `Draft.sendAt`, redrawn every second by `TimelineView`. With motion reduced it stays where it was drawn. `PlannedRing.left(from:to:now:)` is the share left. |
 | `Held(after:) { action }` | `Held.swift` | Runs the action after 5 seconds unless `undo()` comes first; `undo()` is false once it started. Pair it with a toast's Undo for what the server cannot take back (a swipe). |
-| `SwipeLayoutSection(client:)` | `SwipeLayoutSection.swift` | The Swipe layout choice as one list section that loads and saves itself. Under You and in the setup step. |
+| `SwipeLayoutSection(client:)` | `SwipeLayoutSection.swift` | The Swipe layout choice as one list section that loads and saves itself. Under You. |
 | `RelativeTime.since/day/due/around`, `TimeAgoText` | `RelativeTime.swift` | "10m", "4d", "Today", "Sat", "2 days late"; the year only when it is not this year. `around` is a send time: "around 20:15", "tomorrow around 07:05". |
 | `Avatar(name:photo:size:)` | `Avatar.swift` | The photo at 48 pt (`size` for smaller, such as 32 pt in a navigation bar), or the monogram in New York on the soft accent. Puts the row's separator 14 pt past itself. |
 | `Inset { … }` | `Inset.swift` | A solid surface inside a glass plate or the composer, where grey text and the AI marker stay at 4.5:1. |
@@ -40,7 +40,7 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `FacePhoto(name:photo:)` | `FacePhoto.swift` | A face that fills its frame: the photo, or a 96 pt monogram at the top of the soft accent. For Review items and the card header. |
 | `.blurredFace()` (`BlurredFace`) | `BlurredFace.swift` | Blur photos (ADR 0009): put it on a loaded face image, inside its clip. With the setting on, the face is blurred until tapped, and that tap reveals instead of reaching the row. `Avatar`, `FacePhoto` and Swipe's photos use it; a new face (the card header) uses one of those or this. The setting is the server's (`blur_photos`); the app keeps a copy in `@AppStorage(BlurredFace.key)`, which `MainTabView` refreshes on launch and `PrivacyView` on each change. |
 | `AdaptiveStack` | `AdaptiveStack.swift` | Side by side, stacked at accessibility text sizes. For row metadata and button pairs. |
-| `AutonomySections(levels:choose:)` | `AutonomySections.swift` | One list section per job (Chat, Optimize profiles, Swipe) listing the four levels with `AutonomyLevel.summary`. The host loads the levels and saves the choice. Used by `AutopilotView` and the setup step. |
+| `AutonomySections(levels:choose:)` | `AutonomySections.swift` | One list section per job (Chat, Optimize profiles, Swipe) listing the four levels with `AutonomyLevel.summary`. The host loads the levels and saves the choice. Used by `AutopilotView`. |
 | `.autosave(value, saved:) { save }` | `Autosave.swift` | Saves a second after the last change and when the view goes away. Pass `value` as `saved` until loaded. Ignore errors from a cancelled save. |
 | `GrowingField(label:prompt:text:)` | `GrowingField.swift` | A text field that grows, hides the keyboard on return and takes taps on its whole 44 pt row. `label` is read by VoiceOver. |
 | `RatingPicker(title:rating:)` | `RatingPicker.swift` | The date's rating as one list section: 1 to 5 as 44 pt rows, each with its anchor ("Good: I'd like another date"), 4 and 5 marked "Good date", the footer "Good = rated 4 or 5." `rating` is nil until chosen. The rating sheet and the card's Details use it. |
@@ -68,7 +68,7 @@ Both follow `docs/brand/motion-and-haptics.md`.
 | Copy, Dismiss, Clear, Hold, Hand back, Pass, Undo | tap | Review items, `DraftComposer`, `HandoverBanner`, `SwipeView`, the toast's Undo |
 | A send fails as the user sends | fail | Review, `DraftComposer` |
 | A handover fires while the card is open | alert | `CardDetailView`, not on the first load |
-| A rating step, an autonomy level | tick | `RatingPicker`, `AutopilotView`, setup |
+| A rating step, an autonomy level | tick | `RatingPicker`, `AutopilotView`, setup (`SetupHaptics`, see "Setup") |
 | Rate a date 4 or 5 / 1 to 3 | hour / tap | `DateRatingSheet` |
 | A date set: the user picks Date set, or a reload of the open card shows it | hour | `CardDetailView` |
 | A pause on / off, Resume | thud / press | `AutopilotView` (Pause all and each app), `StatusStrip` |

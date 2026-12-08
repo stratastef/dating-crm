@@ -14,7 +14,8 @@ struct TodayView: View {
     @State private var rating: Card?
     @State private var timeZoneSent = false
     @State private var scrolled: CGFloat = 0
-    @State private var settingUp = false
+    /// Setup open over Today, on the page of the row tapped.
+    @State private var settingUp: SetupOpening?
     @State private var toast: Toast?
     @Environment(\.motionReduced) private var motionReduced
     @Environment(\.todayLoaded) private var todayLoaded
@@ -26,9 +27,11 @@ struct TodayView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 if let setup = today?.setup {
-                    FinishSetupRow(stepsLeft: setup.stepsLeft) { settingUp = true } dismiss: {
+                    FinishSetupCard(client: client, stepsLeft: setup.stepsLeft) { settingUp = SetupOpening(start: $0) } dismiss: {
                         Task { await dismissSetup() }
                     }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
                 if let error {
                     ErrorRow(text: error) { await load() }
@@ -60,8 +63,8 @@ struct TodayView: View {
                     Task { await rate(card, stars, note) }
                 }
             }
-            .fullScreenCover(isPresented: $settingUp, onDismiss: { Task { await load() } }) {
-                SetupView(client: client) { settingUp = false }
+            .fullScreenCover(item: $settingUp, onDismiss: { Task { await load() } }) { opening in
+                SetupView(client: client, start: opening.start) { settingUp = nil }
             }
             .toast($toast)
             .refreshable { await load() }
@@ -196,34 +199,6 @@ private struct Counter: View {
         case 1: "1 is a hot lead."
         default: "\(review.hot) are hot leads."
         }
-    }
-}
-
-/// "Finish setup" under the count: how many steps are left, opening setup on them, and a button to hide it.
-private struct FinishSetupRow: View {
-    let stepsLeft: Int
-    let open: () -> Void
-    let dismiss: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button(action: open) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Finish setup").font(.headline)
-                    Text(stepsLeft == 1 ? "1 step left" : "\(stepsLeft) steps left")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondaryText)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
-            }
-            Button(action: dismiss) {
-                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(.rect)
-            }
-            .accessibilityLabel("Hide Finish setup")
-        }
-        // Two buttons in one row: plain, so each takes only its own taps.
-        .buttonStyle(.plain)
     }
 }
 
