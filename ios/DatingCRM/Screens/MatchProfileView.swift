@@ -21,7 +21,7 @@ struct MatchProfileView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var read: [Inference] = []
-    @State private var enlarged: ProfilePhoto.Shown?
+    @State private var enlarged: MatchPhoto.Shown?
 
     var body: some View {
         NavigationStack {
@@ -30,7 +30,7 @@ struct MatchProfileView: View {
                     header
                     ForEach(blocks) { block in
                         switch block.content {
-                        case .photo(let url): ProfilePhoto(name: person.name, url: url) { enlarged = $0 }
+                        case .photo(let url): MatchPhoto(name: person.name, url: url) { enlarged = $0 }
                         case .prompt(let prompt): PromptCard(question: prompt.question, answer: prompt.answer)
                         case .bio(let bio): PromptCard(question: "About me", answer: bio)
                         case .facts(let facts): FactChips(facts: facts)
@@ -221,7 +221,7 @@ extension MatchProfileView {
 
 /// One photo, whole: full width at its own aspect ratio, never cropped. 4:5 (the dating apps' usual shape) while it
 /// loads. A tap shows it full screen.
-private struct ProfilePhoto: View {
+private struct MatchPhoto: View {
     struct Shown: Identifiable {
         let url: URL
         let name: String
@@ -349,7 +349,7 @@ struct FlowLayout: Layout {
 
 /// One photo on black, whole, with pinch to zoom and Close.
 private struct ZoomedPhoto: View {
-    let shown: ProfilePhoto.Shown
+    let shown: MatchPhoto.Shown
 
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
