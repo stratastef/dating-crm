@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import Connection, create_engine, text
 
+from app.cards import store_profile
 from app.db import database_url
 
 PREFIX = "demo-"
@@ -23,6 +24,28 @@ PREFIX = "demo-"
 def _photo(seed: str) -> str:
     # Stock pictures, not people's profiles: the seed only picks a stable picture.
     return f"https://picsum.photos/seed/goodhour-{seed}/600/800"
+
+
+def _wide_photo(seed: str) -> str:
+    return f"https://picsum.photos/seed/goodhour-{seed}/1200/675"
+
+
+# Short public sample clips (CC0 and sample files), standing in for the profile videos some people post.
+VIDEOS = [
+    "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+    "https://www.w3schools.com/html/mov_bbb.mp4",
+]
+# The matches and swipe profiles with a video, and which clip.
+_VIDEO_OF = {"maya": 0, "priya": 1, "casey": 0, "jamie": 1, "ava": 0, "lena": 1}
+
+
+def _media(key: str, wide: bool) -> list[str]:
+    """A profile's photos and video, as the dating apps mix them: three portrait photos, a video second when the
+    profile has one, and a wide photo last for matches. The first is always a photo: it is the face in a row."""
+    media = [_photo(f"{key}-{n}") for n in range(3)]
+    if key in _VIDEO_OF:
+        media.insert(1, VIDEOS[_VIDEO_OF[key]])
+    return media + ([_wide_photo(f"{key}-wide")] if wide else [])
 
 
 # Each card: (key, name, app, stage, age of the card in days, fields, messages as (sender, body, hours ago)).
@@ -200,6 +223,79 @@ READS = {
     "sam": [("interests", "Board games, cocktails", "The Catan debate", 0.9)],
 }
 
+# What each match's dating app shows (`MatchProfile` in app/cards.py), for the full profile on the phone.
+_FACTS = {"facts": [], "prompts": []}
+PROFILES: dict[str, dict] = {
+    "maya": {
+        "bio": "Climber, dog mom to Pickle, pad see ew loyalist.",
+        "age": 29, "distance_mi": 3, "job": "Product designer", "city": "Brooklyn",
+        "facts": ["5'7\"", "Never smokes", "Wants kids someday", "Dog person"],
+        "prompts": [
+            {"question": "My most irrational fear", "answer": "Running out of chili crisp mid-dinner"},
+            {"question": "Together, we could", "answer": "Rank every dumpling spot in Flushing"},
+            {"question": "I go crazy for", "answer": "A sunny Sunday at the crag"},
+        ],
+    },
+    "jordan": {
+        "bio": "Bike commuter. Bad at karaoke, great at choosing the song.",
+        "age": 30, "distance_mi": 5, "job": "Nurse", "city": "Queens",
+        "facts": ["5'9\"", "Sometimes drinks", "Cat person"],
+        "prompts": [{"question": "A perfect first date", "answer": "Tacos, then a walk with no destination"}],
+    },
+    "priya": {
+        "bio": "Just back from Lisbon and already planning the next trip.",
+        "age": 28, "distance_mi": 2, "job": "Data analyst", "school": "NYU", "city": "Manhattan",
+        "facts": ["5'4\"", "Vegetarian", "Never smokes"],
+        "prompts": [
+            {"question": "The way to win me over", "answer": "Know a bakery I haven't tried"},
+            {"question": "I'm weirdly attracted to", "answer": "People who read the museum plaques"},
+        ],
+    },
+    "alex": {
+        "bio": "Cook, runner, occasional terrible poet.",
+        "age": 32, "distance_mi": 6, "job": "Chef at a small bistro", "city": "Jersey City",
+        **_FACTS,
+    },
+    "sam": {
+        "bio": "Board game evangelist. I will teach you Catan whether you like it or not.",
+        "age": 31, "distance_mi": 4, "job": "Teacher", "city": "Brooklyn",
+        "facts": ["6'0\"", "Social drinker"],
+        "prompts": [{"question": "Unusual skills", "answer": "I can shuffle cards like a casino dealer"}],
+    },
+    "riley": {
+        "bio": "Weekend hiker, weekday spreadsheet person.",
+        "age": 29, "distance_mi": 9, "job": "Accountant", "city": "Hoboken",
+        "facts": ["5'6\"", "Dog person"],
+        "prompts": [{"question": "My simple pleasures", "answer": "The first coffee and the last chapter"}],
+    },
+    "casey": {
+        "bio": "Film photographer. Ask me about my favourite lens.",
+        "age": 30, "distance_mi": 3, "job": "Photographer", "city": "Brooklyn",
+        "facts": ["5'8\"", "Never smokes", "Wants kids"],
+        "prompts": [
+            {"question": "I'll fall for you if", "answer": "You stop for the golden hour too"},
+            {"question": "Best travel story", "answer": "Missed a train in Kyoto and found the best ramen of my life"},
+        ],
+    },
+    "taylor": {
+        "bio": "Salsa on Thursdays, brunch on Sundays.",
+        "age": 27, "distance_mi": 7, "job": "Marketing", "city": "Astoria",
+        **_FACTS,
+    },
+    "jamie": {
+        "bio": "Plant parent of 23. They all have names.",
+        "age": 28, "distance_mi": 2, "job": "Architect", "school": "Pratt", "city": "Brooklyn",
+        "facts": ["5'5\"", "Sometimes drinks"],
+        "prompts": [{"question": "Green flags I look for", "answer": "You water other people's plants"}],
+    },
+    "morgan": {
+        "bio": "Jazz bars and long walks home.",
+        "age": 33, "distance_mi": 10, "job": "Lawyer", "city": "Manhattan",
+        **_FACTS,
+    },
+}
+
+
 # Swipe profiles: (key, name, app, age, distance, bio, suggestion, reason).
 CANDIDATES = [
     (
@@ -341,7 +437,7 @@ def seed_swipes(db: Connection, user_id: int) -> dict[str, int]:
                 "profile_id": PREFIX + key,
                 "name": name,
                 "bio": bio,
-                "photos": json.dumps([_photo(f"{key}-{n}") for n in range(3)]),
+                "photos": json.dumps(_media(key, wide=False)),
                 "age": age,
                 "distance": distance,
                 "suggestion": suggestion,
@@ -403,10 +499,7 @@ def seed(db: Connection, user_id: int, now: datetime | None = None) -> None:
                 "date_rated_at": now - timedelta(days=3) if "date_rating" in fields else None,
             },
         ).scalar_one()
-        db.execute(
-            text("INSERT INTO card_photos (user_id, card_id, url) VALUES (:user_id, :card_id, :url)"),
-            [{"user_id": user_id, "card_id": card_id, "url": _photo(f"{key}-{n}")} for n in range(3)],
-        )
+        store_profile(db, user_id, card_id, PROFILES.get(key, {}), _media(key, wide=True))
         for n, (sender, body, hours_ago) in enumerate(messages):
             db.execute(
                 text(

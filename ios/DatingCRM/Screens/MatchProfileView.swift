@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// A match's full profile, as one long scroll the way the dating apps lay it out: the name, then photos and
@@ -30,6 +31,7 @@ struct MatchProfileView: View {
                     header
                     ForEach(blocks) { block in
                         switch block.content {
+                        case .photo(let url) where url.isVideo: ProfileVideo(url: url)
                         case .photo(let url): MatchPhoto(name: person.name, url: url) { enlarged = $0 }
                         case .prompt(let prompt): PromptCard(question: prompt.question, answer: prompt.answer)
                         case .bio(let bio): PromptCard(question: "About me", answer: bio)
@@ -256,6 +258,84 @@ private struct MatchPhoto: View {
         Color(uiColor: .secondarySystemBackground)
             .aspectRatio(4 / 5, contentMode: .fit)
             .accessibilityHidden(true)
+    }
+}
+
+/// A profile video, as the dating apps play one: whole at its own aspect ratio, looping and muted until the user
+/// taps the speaker. It plays while on screen.
+private struct ProfileVideo: View {
+    let url: URL
+
+    @State private var player: AVQueuePlayer?
+    @State private var looper: AVPlayerLooper?
+    /// Width over height; portrait 9:16 until the video says.
+    @State private var ratio: CGFloat = 9 / 16
+    @State private var muted = true
+
+    var body: some View {
+        PlayerLayerView(player: player)
+            .aspectRatio(ratio, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .background(Color(uiColor: .secondarySystemBackground))
+            .clipShape(.rect(cornerRadius: 22))
+            .overlay(alignment: .bottomTrailing) {
+                Button(muted ? "Unmute" : "Mute", systemImage: muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+                    muted.toggle()
+                    player?.isMuted = muted
+                }
+                .labelStyle(.iconOnly)
+                .frame(width: 44, height: 44)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .padding(10)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Profile video")
+            .task { await start() }
+            .onDisappear { player?.pause() }
+    }
+
+    private func start() async {
+        if let player {
+            player.play()
+            return
+        }
+        let asset = AVURLAsset(url: url)
+        let queue = AVQueuePlayer()
+        queue.isMuted = muted
+        looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(asset: asset))
+        player = queue
+        queue.play()
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let size = try? await track.load(.naturalSize),
+              let transform = try? await track.load(.preferredTransform) else { return }
+        let shown = size.applying(transform)
+        if shown.height != 0 { ratio = abs(shown.width / shown.height) }
+    }
+}
+
+/// An `AVPlayerLayer` that fits the video, without the system player's controls.
+private struct PlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer?
+
+    func makeUIView(context: Context) -> PlayerView { PlayerView() }
+
+    func updateUIView(_ view: PlayerView, context: Context) {
+        view.playerLayer.player = player
+    }
+
+    final class PlayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            playerLayer.videoGravity = .resizeAspect
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("not used from a storyboard")
+        }
     }
 }
 

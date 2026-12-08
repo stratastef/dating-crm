@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from app import calendar, handover, tombstones
 from app.auth import CurrentUser, Db
 from app.autopilot import autopilot_allowed
-from app.card_lookup import own_card
+from app.card_lookup import is_video, own_card
 from app.drafts import DRAFT_COLUMNS, PLANNED, SCHEDULED, Draft, present
 from app.jobs import enqueue, handler
 from app.review import is_hot_lead
@@ -121,7 +121,7 @@ class Card(BaseModel):
     # The user's scheduled send: their draft that goes out at the `send_at` they chose; null when none.
     scheduled_send: Draft | None
     lead_photo_url: str | None  # the first photo attached to the card; null when unknown
-    photos: list[str]  # every photo attached to the card, in order: the lead photo first
+    photos: list[str]  # every photo and profile video (`is_video()`) attached to the card, in order
     profile: MatchProfile  # the match's own profile on the dating app (bio, prompts, details)
     # Where the Pipeline lists the card, and why: see `app/pipeline.py`.
     pipeline_group: str  # a `Group`: `waiting_for_you`, `handled_by_autopilot`, ...
@@ -199,7 +199,7 @@ def summarize(db: Connection, user_id: int, cards: Sequence[Row]) -> list[Card]:
             "drafts": drafts.get(card.id, []),
             "planned_send": planned.get(card.id),
             "scheduled_send": scheduled.get(card.id),
-            "lead_photo_url": next(iter(photos.get(card.id, [])), None),
+            "lead_photo_url": next((url for url in photos.get(card.id, []) if not is_video(url)), None),
             "photos": photos.get(card.id, []),
         }
         for card in cards

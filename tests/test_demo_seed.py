@@ -58,3 +58,17 @@ def test_demo_seed_turns_on_swipe_copilot_without_changing_a_chosen_level(app, c
             ).all()
         )
     assert levels == {"chat": "off", "profile": "copilot", "swipe": "copilot"}
+
+
+def test_demo_seed_gives_every_match_a_full_profile_with_a_wide_photo(app, client):
+    user_id = _user_id(app, "user@example.com")
+    with app.state.engine.begin() as connection:
+        demo_seed.seed(connection, user_id)
+
+    cards = {card["name"]: card for card in client.get("/cards").json()}
+    assert all(card["profile"]["bio"] and card["profile"]["age"] for card in cards.values())
+    assert len(cards["Maya"]["profile"]["prompts"]) == 3 and "Dog person" in cards["Maya"]["profile"]["facts"]
+    maya = cards["Maya"]["photos"]
+    assert len(maya) == 5 and maya[1] in demo_seed.VIDEOS and maya[-1].endswith("/1200/675")
+    assert cards["Maya"]["lead_photo_url"] == maya[0]  # a photo, never the video
+    assert set(demo_seed.PROFILES) == {card[0] for card in demo_seed.CARDS}

@@ -96,6 +96,11 @@ struct Card: Codable, Identifiable, Hashable {
     var lastActivity: Date? { lastMessage?.sentAt ?? stageChangedAt }
 }
 
+extension URL {
+    /// A profile video rather than a photo, by its file extension, as the server tells them apart (`is_video`).
+    var isVideo: Bool { ["mp4", "mov", "m4v"].contains(pathExtension.lowercased()) }
+}
+
 /// What the dating app shows about a match: bio, details and prompts. Any part may be missing: the app did not
 /// say, or the card was made by hand. Tinder gives no prompts.
 struct MatchProfile: Codable, Hashable {
@@ -412,6 +417,9 @@ struct SwipeCandidate: Codable, Identifiable, Hashable {
 
     /// "Eve, 30", or the name alone when the app gives no age.
     var nameAndAge: String { age.map { "\(name), \($0)" } ?? name }
+
+    /// The photos without the profile videos: what the Swipe card pages through. The full profile plays videos.
+    var stills: [URL] { photos.filter { !$0.isVideo } }
 
     /// "5 mi · Tinder". Miles become km where the locale says so.
     var details: String {

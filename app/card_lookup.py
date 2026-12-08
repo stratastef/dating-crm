@@ -53,3 +53,11 @@ def unanswered(db: Connection, user_id: int, card_id: int) -> list[Row]:
         ),
         {"card_id": card_id, "user_id": user_id},
     ).all())
+
+
+VIDEO_EXTENSIONS = (".mp4", ".mov", ".m4v")
+
+
+def is_video(url: str) -> bool:
+    """A card's media URL is a video (a profile video) rather than a photo, by its file extension."""
+    return url.split("?")[0].split("#")[0].lower().endswith(VIDEO_EXTENSIONS)

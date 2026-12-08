@@ -276,7 +276,7 @@ private struct CandidateCard: View {
     }
 
     @ViewBuilder private var photos: some View {
-        if candidate.photos.isEmpty {
+        if candidate.stills.isEmpty {
             Text(candidate.name.prefix(1).uppercased())
                 .font(.system(size: 96, weight: .semibold, design: .serif))
                 .foregroundStyle(.accent)
@@ -286,7 +286,7 @@ private struct CandidateCard: View {
                 .accessibilityHidden(true)
         } else {
             TabView {
-                ForEach(Array(candidate.photos.enumerated()), id: \.element) { index, url in
+                ForEach(Array(candidate.stills.enumerated()), id: \.element) { index, url in
                     Button {
                         open()
                     } label: {
@@ -299,11 +299,11 @@ private struct CandidateCard: View {
                         .clipped()
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Photo \(index + 1) of \(candidate.photos.count) of \(candidate.name)")
+                    .accessibilityLabel("Photo \(index + 1) of \(candidate.stills.count) of \(candidate.name)")
                     .accessibilityHint("Opens the full profile")
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: candidate.photos.count > 1 ? .always : .never))
+            .tabViewStyle(.page(indexDisplayMode: candidate.stills.count > 1 ? .always : .never))
         }
     }
 
@@ -327,7 +327,7 @@ private struct CandidateCard: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .padding(10)
         // Above the page dots, which sit at the bottom of the photos.
-        .padding(.bottom, candidate.photos.count > 1 ? 24 : 0)
+        .padding(.bottom, candidate.stills.count > 1 ? 24 : 0)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the full profile")
         .accessibilityAddTraits(.isButton)
@@ -397,7 +397,7 @@ private struct CandidateRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            Avatar(name: candidate.name, photo: candidate.photos.first)
+            Avatar(name: candidate.name, photo: candidate.stills.first)
                 .onTapGesture(perform: open)
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {

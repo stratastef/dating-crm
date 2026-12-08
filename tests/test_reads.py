@@ -308,3 +308,14 @@ def test_a_photo_attached_twice_is_kept_once_and_the_card_lists_its_photos_in_or
         "bio": "", "age": None, "distance_mi": None, "job": None, "school": None, "city": None,
         "facts": [], "prompts": [],
     }
+
+
+def test_a_read_shows_claude_the_photos_and_never_a_profile_video(client, llm):
+    card_id = new_card(client)
+    for url in ("https://cdn.example/1.jpg", "https://cdn.example/clip.mp4?x=1", "https://cdn.example/2.jpg"):
+        client.post(f"/cards/{card_id}/photos", json={"url": url})
+
+    read(client, llm, card_id, [inference("tone", "playful")])
+
+    assert llm.images[-1] == ["https://cdn.example/1.jpg", "https://cdn.example/2.jpg"]
+    assert client.get(f"/cards/{card_id}").json()["photos"][1] == "https://cdn.example/clip.mp4?x=1"
