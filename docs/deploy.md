@@ -9,6 +9,8 @@ The API runs on the VPS `74.208.250.12` at <https://crm.mithrandir.one>. The `de
 
 To roll back, open an older successful run of the CI workflow and re-run its `deploy` job.
 
+Backups run nightly on the VPS: see [backups.md](backups.md).
+
 ## The VPS is shared
 
 The VPS also runs the `vmte` project (`/opt/vmte`, deployed by another developer). Its Caddy container owns ports 80 and 443 and serves HTTPS for both projects:
