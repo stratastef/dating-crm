@@ -18,6 +18,9 @@ struct CalendarView: View {
             if let error {
                 ErrorRow(text: error, retry: load)
             }
+            if connected == nil && error == nil {
+                SkeletonRow(kind: .text)
+            }
             if let connected {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Google Calendar").font(.headline)

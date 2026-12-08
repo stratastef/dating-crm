@@ -26,6 +26,9 @@ struct QueueView: View {
                 if let error = review.error {
                     ErrorRow(text: error) { await review.load() }
                 }
+                if !review.loaded && review.error == nil {
+                    ForEach(0..<2, id: \.self) { SkeletonPhotoCard().accessibilityHidden($0 > 0) }
+                }
                 if review.loaded && review.items.isEmpty {
                     ContentUnavailableView("Nothing to review", systemImage: "checkmark.circle")
                         .fontDesign(.serif)
