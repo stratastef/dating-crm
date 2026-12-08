@@ -49,6 +49,8 @@ Each step reads the route or helper that owns it (`sync.connected_apps`, `calend
 
 **Under You.** Every step stays reachable: Connected apps, Calendar, Voice (Profile), Preferences, Swipe layout, and the autonomy levels under Autopilot.
 
+**Replay onboarding.** You > Help > Replay onboarding plays the welcome, then the whole first run (`SetupView(firstRun: true)`) full screen, for an account that is already set up. Every page shows its saved answers, so going through it changes nothing unless the user changes something.
+
 `APIClient`: `setup() -> [SetupStep]` (`step: SetupStep.Step`, `done`), `setSetupDismissed(_:)`, and for past chats `pastChats()`, `importPastChats(fromApp:)`, `importPastChat(screenshot:addingTo:)`, `importPastChat(text:myName:)`, `setOutcome(_:pastChatID:)`; `Today.setup: SetupSummary?` (`stepsLeft`). Tests: `SetupTests`, `SetupFlowTests`, `PastChatTests`.
 
 **Simulator checks.** Debug builds open setup with `SIMCTL_CHILD_DCRM_SETUP=1`, or on one step's page with its name (`DCRM_SETUP=swipe_layout_and_autonomy`). Screenshots of the old flow: `docs/design/screenshots/redesign/t70-*`. Mockups of this one: the owner's project files, `onboarding-designs/D-hybrid-v4.png`.
@@ -56,7 +58,7 @@ Each step reads the route or helper that owns it (`sync.connected_apps`, `calend
 ## Limits
 
 - Not compiled or tapped here (no Xcode in the cloud session): the `ios` CI job on the owner's Mac is the first build. The feel of the letter haptics needs a check on an iPhone; if 35 taps a second blur into a buzz, tick once per word instead (`TypedText`).
-- The welcome (PR 95) is not on main yet. When it lands, its mark should glide into setup's ring instead of fading.
-- The guided tour (PR 94) still runs after setup. The plan is to cut it to one tip per tab.
+- Goodhour's first line waits while the splash or the welcome covers setup (`\.tourHeld`). The welcome's mark fades rather than gliding into setup's ring; a matched move between the two is left for later.
+- The guided tour still runs after setup. The plan is to cut it to one tip per tab.
 - Past chats from a dating app need PR 89's `/past-chats/from-cards`; until it is deployed, that tile fails with "The chat was not added".
 - If storing the autonomy levels on Continue fails, setup goes on; Today then shows the step as left.

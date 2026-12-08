@@ -46,6 +46,11 @@ struct TodayView: View {
                     FinishSetupCard(client: client, stepsLeft: setup.stepsLeft) { settingUp = SetupOpening(start: $0) } dismiss: {
                         Task { await dismissSetup() }
                     }
+                    // The card's edge 6 pt in, so its 14 pt padding puts the ring on the screen's 20 pt margin. A
+                    // card has no divider of its own.
+                    .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
                 if let error {
                     ErrorRow(text: error) { await load() }

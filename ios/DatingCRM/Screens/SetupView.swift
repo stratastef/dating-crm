@@ -195,6 +195,8 @@ private struct SetupPageView: View {
 
     @State private var lineTyped = false
     @Environment(\.motionReduced) private var motionReduced
+    /// True while the splash or the welcome covers the app: Goodhour's first line waits for it to go.
+    @Environment(\.tourHeld) private var held
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -208,7 +210,7 @@ private struct SetupPageView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
-                TypedText(text: line) { lineTyped = true }
+                TypedText(text: line, start: !held) { lineTyped = true }
                     .font(.callout)
                     .padding(.horizontal, 13)
                     .padding(.vertical, 10)
