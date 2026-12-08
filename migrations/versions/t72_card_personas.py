@@ -1,7 +1,7 @@
 """the persona each card's drafts are written in, and the one each draft was written in
 
 Revision ID: t72_card_personas
-Revises: review_first_syncs
+Revises: t73_match_profiles
 """
 
 import sqlalchemy as sa
@@ -10,7 +10,7 @@ from alembic import op
 from app.tenancy import user_id_column
 
 revision = "t72_card_personas"
-down_revision = "review_first_syncs"
+down_revision = "t73_match_profiles"
 branch_labels = None
 depends_on = None
 
