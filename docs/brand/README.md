@@ -66,7 +66,7 @@ Rules:
 - Indigo never lands on buttons, links or the selected tab, in the app or on the web. Primary buttons are ink capsules.
 - One accent element per view in marketing too: the dot in the mark counts as that view's one accent.
 - Never put `#4F46E5` on black (3.3:1). On dark surfaces use `#A5B4FC`.
-- No gradients except the in-app color field behind Today's counter (ADR 0009).
+- No gradients except the in-app color field behind Today's counter (ADR 0009). The same field may sit low behind setup's glass panel, since setup ends on Today (owner's decision, 2026-12-08).
 
 For the web app:
 

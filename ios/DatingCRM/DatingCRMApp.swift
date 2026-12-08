@@ -12,13 +12,19 @@ struct DatingCRMApp: App {
     @State private var welcome: Bool?
     @Environment(\.scenePhase) private var scenePhase
 
+    /// Which of the three roots shows, for the cross-fade between them.
+    private var root: Int {
+        session.client == nil ? 0 : session.isNewAccount ? 1 : 2
+    }
+
     var body: some Scene {
         WindowGroup {
             // A ZStack, not a Group: a Group would give each screen its own copy of the modifiers below, so the
             // splash and the sign-in haptic would start over when sign-in hands over to the tabs.
             ZStack {
                 if let client = session.client, session.isNewAccount {
-                    SetupView(client: client) { session.isNewAccount = false }
+                    SetupView(client: client, firstRun: true) { session.isNewAccount = false }
+                        .transition(.opacity)
                 } else if let client = session.client {
                     let push = appDelegate.push
                     MainTabView(client: client, push: push, signOut: session.signOut)
@@ -28,10 +34,14 @@ struct DatingCRMApp: App {
                         }
                         // Runs again when Apple delivers the device token.
                         .task(id: push.deviceToken) { await push.register(with: client) }
+                        .transition(.opacity)
                 } else {
                     SignInView(session: session)
+                        .transition(.opacity)
                 }
             }
+            // Sign-in, setup and the tabs cross-fade into each other instead of swapping in one frame.
+            .animation(.easeInOut(duration: 0.45), value: root)
             .environment(\.todayLoaded) { todayLoaded = true }
             .environment(\.splashShowing, splash)
             // The guided tour starts once the splash has gone, never underneath it.
