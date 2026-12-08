@@ -97,6 +97,10 @@ _Avoid_: Their voice
 The approach a match's drafts take, such as playful, sincere or direct. Claude picks it and may switch it at each draft until the user chooses one; then it holds, and Claude only suggests another. It sits on top of the style profile, which stays the user's voice.
 _Avoid_: Mode, tone (the match read's `tone` is Claude's guess, not the persona)
 
+**Past chat**:
+A chat the user imported (pasted, exported or screenshotted) to teach GoodHour their language and what works. It is labelled with its outcome (date, numbers swapped, fizzled, unmatched) and is never a card.
+_Avoid_: Old chat, history
+
 **Voice questionnaire**:
 The setup questions about how the user texts. The style profile needs it before the first draft.
 

@@ -26,6 +26,9 @@ PERSONAS: dict[str, str] = {
 }
 
 
+# The `persona_notes` row for what fizzled in the user's past chats; the other rows are named by persona.
+AVOID = "avoid"
+
 # How sure Claude must be (`persona_confidence`, 0 to 1) to switch an automatic persona or suggest another.
 SURE = 0.7
 
@@ -62,9 +65,23 @@ def current(db: Connection, user_id: int, card_id: int) -> Row | None:
     ).one_or_none()
 
 
-def prompt_lines(row: Row | None) -> list[str]:
-    """The `<persona>` block of the draft prompt: the options, and who decides this card's persona."""
-    lines = [f"{name}: {description}" for name, description in PERSONAS.items()]
+def notes(db: Connection, user_id: int) -> dict[str, str]:
+    """What the `persona_notes` job learned from past chats (`app/past_chats.py`): persona name to how this user
+    does it, and `AVOID` to what fizzled. Empty until the user imports and labels past chats."""
+    rows = db.execute(
+        text("SELECT persona, notes FROM persona_notes WHERE user_id = :user_id"), {"user_id": user_id}
+    ).all()
+    return {row.persona: row.notes for row in rows}
+
+
+def prompt_lines(row: Row | None, learned: dict[str, str] | None = None) -> list[str]:
+    """The `<persona>` block of the draft prompt: the options, with how this user does each one when learned,
+    and who decides this card's persona."""
+    learned = learned or {}
+    lines = [
+        f"{name}: {description}" + (f". The way this person does it: {learned[name]}" if learned.get(name) else "")
+        for name, description in PERSONAS.items()
+    ]
     if row and row.chosen_by == "user":
         return [
             *lines,
