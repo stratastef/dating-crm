@@ -38,6 +38,8 @@ enum Handover: String, Codable {
 struct Card: Codable, Identifiable, Hashable {
     let id: Int
     var app: String
+    /// The match's ID in the dating app; nil on a card the user added by hand.
+    var externalId: String?
     var name: String
     var stage: Stage
     var notes: String

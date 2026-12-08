@@ -65,6 +65,17 @@ struct CardDetailView: View {
                     }
                 }
             }
+            if DatingAppLink.supports(card.app) {
+                ToolbarItem(placement: .primaryAction) {
+                    // Opens the match in the dating app: its chat where the app takes a link to it, else the app.
+                    Button {
+                        Task { await DatingAppLink.open(app: card.app, externalID: card.externalId) }
+                    } label: {
+                        Label("Open in \(card.app.capitalized)", systemImage: "arrow.up.right")
+                            .labelStyle(.titleAndIcon)
+                    }
+                }
+            }
         }
         .navigationDestination(isPresented: $needsVoice) { VoiceView(client: client) }
         .onChange(of: card.stage) {
