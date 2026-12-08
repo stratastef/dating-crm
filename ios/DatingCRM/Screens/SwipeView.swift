@@ -21,7 +21,8 @@ struct SwipeView: View {
     @State private var held: Set<Int> = []
     /// Swiped since the last load, for "2 of 4".
     @State private var done = 0
-    @State private var enlarged: Photo?
+    /// The candidate whose full profile is open.
+    @State private var profile: SwipeCandidate?
     /// Here, not on the buttons: a swipe takes its profile off the screen at once.
     @State private var haptic: Haptic?
 
@@ -44,8 +45,10 @@ struct SwipeView: View {
                 .disabled(busy)
             }
         }
-        .fullScreenCover(item: $enlarged) { photo in
-            FullScreenPhoto(photo: photo)
+        .sheet(item: $profile) { candidate in
+            MatchProfileView(
+                client: client, person: .init(candidate: candidate),
+                actions: .swipe(suggested: candidate.suggestion) { decide([(candidate, $0)]) })
         }
         // Again on every return to the tab: the level or layout may have changed under You.
         .task { await refresh() }
@@ -89,7 +92,7 @@ struct SwipeView: View {
                     Text("\(done + 1) of \(done + candidates.count)")
                         .font(.subheadline)
                         .foregroundStyle(.secondaryText)
-                    CandidateCard(candidate: candidate, enlarge: { enlarged = $0 }, answer: answer)
+                    CandidateCard(candidate: candidate, open: { profile = candidate }, answer: answer)
                 } else if loaded {
                     empty
                 }
@@ -122,7 +125,7 @@ struct SwipeView: View {
                     .listRowSeparator(.hidden)
             }
             ForEach(candidates) { candidate in
-                CandidateRow(candidate: candidate) { decide([(candidate, $0)]) }
+                CandidateRow(candidate: candidate, open: { profile = candidate }) { decide([(candidate, $0)]) }
             }
             if loaded && candidates.isEmpty {
                 empty
@@ -242,18 +245,12 @@ struct SwipeView: View {
     }
 }
 
-/// One photo of a candidate, to show full screen.
-private struct Photo: Identifiable {
-    let url: URL
-    let name: String
-    var id: URL { url }
-}
-
 /// One at a time: the photos full width with the name on glass, the AI's suggestion, the proposed Super Like and
 /// the bio. Pass and Like are buttons in a bar under it; there is no drag gesture.
 private struct CandidateCard: View {
     let candidate: SwipeCandidate
-    let enlarge: (Photo) -> Void
+    /// Opens the full profile.
+    let open: () -> Void
     let answer: (SwipeCandidate, Bool) async -> Void
 
     @State private var answering = false
@@ -291,7 +288,7 @@ private struct CandidateCard: View {
             TabView {
                 ForEach(Array(candidate.photos.enumerated()), id: \.element) { index, url in
                     Button {
-                        enlarge(Photo(url: url, name: candidate.name))
+                        open()
                     } label: {
                         AsyncImage(url: url) { image in
                             image.resizable().scaledToFill().blurredFace()
@@ -303,26 +300,37 @@ private struct CandidateCard: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Photo \(index + 1) of \(candidate.photos.count) of \(candidate.name)")
-                    .accessibilityHint("Shows it full screen")
+                    .accessibilityHint("Opens the full profile")
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: candidate.photos.count > 1 ? .always : .never))
         }
     }
 
+    /// The name on glass. It opens the full profile, like the photos.
     private var plate: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(candidate.nameAndAge)
-                .font(.title2.weight(.semibold))
-            Text(candidate.details).font(.subheadline)
+        Button(action: open) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(candidate.nameAndAge)
+                        .font(.title2.weight(.semibold))
+                    Text(candidate.details).font(.subheadline)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.headline)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .contentShape(.rect)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .buttonStyle(.plain)
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .padding(10)
         // Above the page dots, which sit at the bottom of the photos.
         .padding(.bottom, candidate.photos.count > 1 ? 24 : 0)
         .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the full profile")
+        .accessibilityAddTraits(.isButton)
     }
 
     private func superLike(_ item: PaidItem) -> some View {
@@ -383,17 +391,26 @@ private struct SwipeButtons: View {
 /// suggestion preselected.
 private struct CandidateRow: View {
     let candidate: SwipeCandidate
+    /// Opens the full profile: the face and name.
+    let open: () -> Void
     let decide: (Swipe) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Avatar(name: candidate.name, photo: candidate.photos.first)
+                .onTapGesture(perform: open)
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(candidate.nameAndAge).font(.headline)
                     Text(candidate.details).font(.subheadline).foregroundStyle(.secondaryText)
                 }
+                .contentShape(.rect)
+                // A tap gesture, not a Button: a Button in a List row takes the whole row, Pass and Like included.
+                .onTapGesture(perform: open)
                 .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Opens the full profile")
+                .accessibilityAction(perform: open)
                 VStack(alignment: .leading, spacing: 2) {
                     AIMarker(.suggests)
                     Text("\(Text(candidate.suggestion.title).bold()). \(candidate.reason)")
@@ -407,30 +424,5 @@ private struct CandidateRow: View {
             }
         }
         .padding(.vertical, 4)
-    }
-}
-
-/// One photo on black, scaled to fit, with Close.
-private struct FullScreenPhoto: View {
-    let photo: Photo
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        AsyncImage(url: photo.url) { image in
-            image.resizable().scaledToFit()
-        } placeholder: {
-            ProgressView().tint(.white)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black)
-        .accessibilityLabel("Photo of \(photo.name)")
-        .overlay(alignment: .topTrailing) {
-            Button("Close", systemImage: "xmark") { dismiss() }
-                .labelStyle(.iconOnly)
-                .font(.title3)
-                .frame(width: 44, height: 44)
-                .glassEffect(.regular, in: .circle)
-                .padding(16)
-        }
     }
 }

@@ -10,6 +10,10 @@ struct QueueView: View {
     @State private var toast: Toast?
     /// For actions that take their item off the screen at once, so the item cannot play it.
     @State private var haptic: Haptic?
+    /// The match whose full profile is open, from a tap on their face.
+    @State private var profile: Card?
+    /// The card the profile's Open chat pushes.
+    @State private var opened: Card?
 
     init(client: APIClient) {
         self.client = client
@@ -70,6 +74,13 @@ struct QueueView: View {
         .navigationDestination(for: Card.self) { card in
             CardDetailView(client: client, card: card) { _ in }
         }
+        .navigationDestination(item: $opened) { card in
+            CardDetailView(client: client, card: card) { _ in }
+        }
+        .environment(\.openProfile) { profile = $0 }
+        .sheet(item: $profile) { card in
+            MatchProfileView(client: client, person: .init(card: card), actions: .reply { opened = card })
+        }
         // In its own task: a refresh's task ends when the view updates under it, which cancelled the load and
         // left the spinner stuck.
         .refreshable { await Task { await review.load() }.value }
@@ -86,14 +97,22 @@ private extension QueueItem {
     var datingApp: String { card.map { $0.app.capitalized } ?? "the dating app" }
 }
 
+extension EnvironmentValues {
+    /// Opens a match's full profile: set by `QueueView`, called by a tap on the face of an item.
+    @Entry var openProfile: (Card) -> Void = { _ in }
+}
+
 /// A face filling the item, with the plate on Liquid Glass over its lower part: the one place glass sits on
-/// content (ADR 0009). Tapping the face opens the full profile: the match's card, or `open` for a paid item.
+/// content (ADR 0009). Tapping the face opens the full profile: `MatchProfileView` for a match, or `open` for a
+/// paid item.
 private struct PhotoCard<Plate: View>: View {
     let name: String
     let photo: URL?
     var card: Card? = nil
     var open: (() -> Void)? = nil
     @ViewBuilder let plate: Plate
+
+    @Environment(\.openProfile) private var openProfile
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) { plate }
@@ -117,10 +136,10 @@ private struct PhotoCard<Plate: View>: View {
     /// The face above the plate, as a tap target that opens the profile.
     @ViewBuilder private var face: some View {
         if let card {
-            NavigationLink(value: card) { FaceTarget() }
+            Button { openProfile(card) } label: { FaceTarget() }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(name)'s profile")
-                .accessibilityHint("Opens the card")
+                .accessibilityHint("Opens the full profile")
         } else if let open {
             Button(action: open) { FaceTarget() }
                 .buttonStyle(.plain)
@@ -482,7 +501,7 @@ private struct PaidItemCard: View {
     }
 }
 
-/// The profile a paid item is for: its photos and bio, as the dating app showed them.
+/// The profile a paid item is for, in `MatchProfileView`, once it is found among the waiting swipe candidates.
 private struct CandidateProfile: View {
     let client: APIClient
     let candidateID: Int
@@ -492,30 +511,25 @@ private struct CandidateProfile: View {
     @State private var error: String?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let error {
-                        ErrorRow(text: error) { await load() }
+        Group {
+            if let candidate {
+                MatchProfileView(client: client, person: .init(candidate: candidate))
+            } else {
+                NavigationStack {
+                    Group {
+                        if let error {
+                            ErrorRow(text: error) { await load() }
+                        } else {
+                            ProgressView()
+                        }
                     }
-                    if let candidate {
-                        ForEach(candidate.photos, id: \.self) { photo in
-                            FacePhoto(name: candidate.name, photo: photo)
-                                .aspectRatio(3 / 4, contentMode: .fit)
-                                .clipShape(.rect(cornerRadius: 24))
-                        }
-                        if !candidate.bio.isEmpty {
-                            Text(candidate.bio)
-                        }
-                    } else if error == nil {
-                        ProgressView().frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 14)
+                    .navigationTitle("Profile")
+                    .toolbar {
+                        Button("Done") { dismiss() }
                     }
                 }
-                .padding(.horizontal, 14)
-            }
-            .navigationTitle(candidate?.name ?? "Profile")
-            .toolbar {
-                Button("Done") { dismiss() }
             }
         }
         .task { await load() }
