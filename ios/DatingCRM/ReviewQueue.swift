@@ -27,6 +27,7 @@ import Foundation
             items = try await client.queue().filter { dismissing[$0.id] == nil }
             error = nil
         } catch {
+            if Task.isCancelled { return }  // the screen went away; the next load shows the queue
             self.error = error.localizedDescription
         }
         loaded = true

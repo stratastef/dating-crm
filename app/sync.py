@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, text
 
 from app.auth import CurrentUser, Db
-from app.cards import has_message, upsert_card, upsert_message
+from app.cards import has_message, store_profile, upsert_card, upsert_message
 from app.connectors import CapabilityUnavailable, Connector, alerts, call
 from app.jobs import enqueue, handler
 from app.tinder import TinderConnector
@@ -134,7 +134,11 @@ def _sync_app(db: Connection, user_id: int, app: str) -> None:
         # A match already there when the app was connected gets no opener alone: the user decides (owner, 2026-11-25).
         opener = not match["has_messages"] and not first
         card_id = upsert_card(db, user_id, app, match["id"], match["name"], opener=opener)
-        if card_id is None or not match["has_messages"]:  # None: the user purged this match
+        if card_id is None:  # the user purged this match
+            continue
+        if "profile" in match:  # a connector that reads the match's profile
+            store_profile(db, user_id, card_id, match["profile"], match.get("photos", []))
+        if not match["has_messages"]:
             continue
         # One request per match is the costly part, so skip it when the newest message is already stored.
         if match["last_message_id"] and has_message(db, user_id, card_id, match["last_message_id"]):

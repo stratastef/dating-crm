@@ -21,7 +21,7 @@ struct APIClientTests {
         let created = Date(timeIntervalSince1970: 1_795_078_800)
         #expect(cards == [
             Card(id: 1, app: "tinder", name: "Ada", stage: .numberSwapped, notes: "Climbs", nextAction: "Call", dueDate: day(2026, 12, 1), stageChangedAt: changed, createdAt: created),
-            Card(id: 2, app: "hinge", name: "Bea", stage: .matched, notes: "", nextAction: nil, dueDate: nil, stageChangedAt: changed, createdAt: created),
+            Card(id: 2, app: "hinge", externalId: "h1", name: "Bea", stage: .matched, notes: "", nextAction: nil, dueDate: nil, stageChangedAt: changed, createdAt: created),
         ])
         let request = try #require(server.requests.first)
         #expect(request.httpMethod == "GET")
