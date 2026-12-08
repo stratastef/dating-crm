@@ -254,14 +254,20 @@ private struct CandidateCard: View {
     let answer: (SwipeCandidate, Bool) async -> Void
 
     @State private var answering = false
+    /// How much of the photo the plate covers, so the face is framed above it.
+    @State private var plateHeight: CGFloat = 0
+
+    /// Short enough that the suggestion shows above Pass and Like without scrolling.
+    private static let photoHeight: CGFloat = 400
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             photos
-                // Short enough that the suggestion shows above Pass and Like without scrolling.
-                .frame(height: 400)
+                .frame(height: Self.photoHeight)
                 .clipShape(.rect(cornerRadius: 30))
-                .overlay(alignment: .bottom) { plate }
+                .overlay(alignment: .bottom) {
+                    plate.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { plateHeight = $0 }
+                }
             VStack(alignment: .leading, spacing: 4) {
                 AIMarker(.suggests)
                 Text("\(Text(candidate.suggestion.title).bold()). \(candidate.reason)")
@@ -290,9 +296,7 @@ private struct CandidateCard: View {
                     Button {
                         open()
                     } label: {
-                        AsyncImage(url: url) { image in
-                            image.resizable().scaledToFill().blurredFace()
-                        } placeholder: {
+                        FramedPhoto(url: url, window: Self.photoHeight - plateHeight) {
                             Color(uiColor: .secondarySystemBackground)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
