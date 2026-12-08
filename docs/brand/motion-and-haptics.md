@@ -43,7 +43,7 @@ Eight system haptics and one custom pattern. Every place in the app uses one of 
 | done | `.success` | The thing finished: sign-in code accepted, the last waiting item cleared |
 | alert | `.warning` | Needs you now, on the screen you're on: a handover fires in the open chat |
 | fail | `.error` | Something failed: send failed, a connector signed out, wrong code, AI budget reached |
-| count | `.impact(flexibility: .soft, intensity: 0.5)` | A number counting up on screen: Today's count rolling up as the app opens |
+| count | `.impact(flexibility: .soft, intensity: 0.7)` | A number counting up on screen: Today's count rolling up as the app opens |
 | hour | Core Haptics, `HourRing.ahap` | The brand moment: a date set, a good date rated, and once at the welcome after the account is created |
 
 **The hour pattern** traces the mark:

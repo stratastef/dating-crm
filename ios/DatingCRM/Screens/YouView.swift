@@ -39,6 +39,7 @@ struct YouView: View {
             Section {
                 NavigationLink("Notifications") { NotificationsView(client: client) }
                 Toggle("Haptics", isOn: $haptics)
+                    .onChange(of: haptics) { _, on in if on { Haptics.play(.press) } }  // so the user feels it is on
                 NavigationLink("Privacy") { PrivacyView(client: client) }
                 NavigationLink("Activity log") { ActivityLogView(client: client) }
                 NavigationLink("Find and purge") { PurgeView(client: client) }

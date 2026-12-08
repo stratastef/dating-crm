@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // The haptics vocabulary (docs/brand/motion-and-haptics.md): one feel per meaning, so the same moment always feels
 // the same. Eight system haptics here; the ninth, the hour, is `HourRing`. A haptic answers something the user just
@@ -20,7 +21,7 @@ extension SensoryFeedback {
     /// Something failed: a send, a wrong sign-in code, a connector signed out, the AI budget reached.
     static var fail: Self { .error }
     /// One step of a number counting up on screen: Today's count rolling up from 0 as the app opens.
-    static var count: Self { .impact(flexibility: .soft, intensity: 0.5) }
+    static var count: Self { .impact(flexibility: .soft, intensity: 0.7) }
 }
 
 /// The Haptics switch under You: on unless the user turned it off. It lives on the phone, not the account. Every
@@ -68,6 +69,36 @@ struct HapticPlayer<T: Equatable>: ViewModifier {
     @AppStorage(HapticsSetting.key) private var on = true
 
     func body(content: Content) -> some View {
-        content.sensoryFeedback(trigger: trigger) { old, new in on ? feedback(old, new) : nil }
+        content.onChange(of: trigger) { old, new in
+            if on, let played = feedback(old, new) { Haptics.play(played) }
+        }
+    }
+}
+
+/// Plays a haptic of the vocabulary through UIKit's feedback generators. `sensoryFeedback` did not play on the
+/// owner's iPhone from some places in the app (the tab view, the app root), so every haptic goes through here instead:
+/// it plays wherever the change happens, as long as the Haptics switch and the iPhone's own switches allow it.
+@MainActor
+enum Haptics {
+    private static let selection = UISelectionFeedbackGenerator()
+    private static let notification = UINotificationFeedbackGenerator()
+    private static let light = UIImpactFeedbackGenerator(style: .light)
+    private static let medium = UIImpactFeedbackGenerator(style: .medium)
+    private static let heavy = UIImpactFeedbackGenerator(style: .heavy)
+    private static let soft = UIImpactFeedbackGenerator(style: .soft)
+
+    static func play(_ feedback: SensoryFeedback) {
+        guard HapticsSetting.isOn else { return }
+        switch feedback {
+        case .tick: selection.selectionChanged()
+        case .tap: light.impactOccurred()
+        case .press: medium.impactOccurred()
+        case .thud: heavy.impactOccurred()
+        case .done: notification.notificationOccurred(.success)
+        case .alert: notification.notificationOccurred(.warning)
+        case .fail: notification.notificationOccurred(.error)
+        case .count: soft.impactOccurred(intensity: 0.7)
+        default: medium.impactOccurred()
+        }
     }
 }
