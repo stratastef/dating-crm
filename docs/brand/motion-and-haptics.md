@@ -12,8 +12,9 @@ The design is the "Animated splash" artboard on the brand canvas.
   - 120–640 ms: the ring draws clockwise from just past one o'clock. Use `trim(from:to:)` on the arc, eased in and out.
   - 560–920 ms: the dot lands at one o'clock, scaling to 1.18 and settling at 1. Use a spring with about 0.55 damping.
   - 760–1080 ms: the wordmark rises 8 pt and fades in.
-  - About 1.1–1.2 s: a 450 ms crossfade to Today. The clock starts when the app is active, not while the launch screen still shows.
-- **Never longer than the load.** If the session check and Today's data are ready before the wordmark has risen (1080 ms), let the animation finish, then fade to Today. Cutting at the dot's landing (0.9 s) left the wordmark half risen. The splash never makes anyone wait.
+  - 1080–1480 ms: the finished mark holds, so the wordmark reads.
+  - From 1480 ms: a 450 ms crossfade to Today. The clock starts when the app is active, not while the launch screen still shows.
+- **Never longer than the load.** If the session check and Today's data are ready before the wordmark has risen (1080 ms), let the animation finish and hold, then fade to Today. Cutting at the dot's landing (0.9 s) left the wordmark half risen. The splash never makes anyone wait.
 - **Dark mode:** white ring, `#A5B4FC` dot, on black.
 - **Reduce Motion and Low Power Mode:** the finished mark holds for 600 ms (leaving at once read as a flicker), then one 300 ms fade, the same rule as ADR 0009's motion.
 - **No haptic on launch.** It would fire on every cold start and mean nothing.
