@@ -144,6 +144,13 @@ struct TodayView: View {
             if !motionReduced {
                 ColorField(start: swirled)
                     .frame(height: 360)
+                    // Fade out over the lower part, so the field never ends in a seam above the rows below.
+                    .mask {
+                        LinearGradient(
+                            stops: [.init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    }
                     .opacity(count >= 3 ? 1 : count > 0 ? 0.55 : 0)
                     .offset(y: -scrolled)
                     .animation(.easeInOut(duration: 1.2), value: count)
@@ -250,6 +257,8 @@ private struct Counter: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // The same gap below the count as between the greeting and the count, so the header reads as one block.
+            .padding(.bottom, Space.l)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
