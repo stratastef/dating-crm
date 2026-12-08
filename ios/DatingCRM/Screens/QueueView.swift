@@ -112,6 +112,8 @@ private struct PhotoCard<Plate: View>: View {
     var open: (() -> Void)? = nil
     @ViewBuilder let plate: Plate
 
+    /// The open height above the plate, where the face is framed.
+    private static var window: CGFloat { 250 }
     @Environment(\.openProfile) private var openProfile
 
     var body: some View {
@@ -126,8 +128,8 @@ private struct PhotoCard<Plate: View>: View {
                     .glassEffect(.regular, in: .rect(cornerRadius: 24))
             }
             .padding(10)
-            .padding(.top, 200)  // the face shows above the plate
-            .background { FacePhoto(name: name, photo: photo) }
+            .padding(.top, Self.window - 10)  // the face shows above the plate
+            .background { FacePhoto(name: name, photo: photo, window: Self.window) }
             .clipShape(.rect(cornerRadius: 30))
             // Over the face only, so the plate's buttons and the draft keep their own taps.
             .overlay(alignment: .top) { face }
