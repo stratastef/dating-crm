@@ -47,7 +47,7 @@ Each step reads the route or helper that owns it (`sync.connected_apps`, `calend
 
 **Finish setup on Today (`FinishSetupCard`).** Under the count, on the same glass: the ring drawn as far as setup has come, "2 steps left", the steps left as rows (the next one highlighted), and the done ones folded into one line ("3 done: …"). A row opens `SetupView` full screen on its page; Today reloads when it closes. The `xmark` (44 pt, "Hide Finish setup") calls `client.setSetupDismissed(true)` and shows a toast with Undo.
 
-**Under You.** Every step stays reachable: Connected apps, Calendar, Voice (Profile), Preferences, Swipe layout, and the autonomy levels under Autopilot.
+**Under You.** Every step stays reachable: Connected apps, Calendar, Voice (Your profile), What you want (Preferences), Swipe layout, and the autonomy levels under Autopilot.
 
 **Replay onboarding.** You > Help > Replay onboarding plays the welcome, then the whole first run (`SetupView(firstRun: true)`) full screen, for an account that is already set up. Every page shows its saved answers, so going through it changes nothing unless the user changes something.
 

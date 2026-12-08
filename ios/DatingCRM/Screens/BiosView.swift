@@ -7,7 +7,7 @@ struct BiosView: View {
     let client: APIClient
 
     /// The server's `DATING_APPS`.
-    private static let apps = ["tinder", "hinge", "bumble"]
+    static let apps = ["tinder", "hinge", "bumble"]
 
     private struct PromptAnswer {
         var prompt: String

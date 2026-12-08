@@ -20,7 +20,8 @@ struct ConnectedAppsView: View {
             if !loaded && error == nil {
                 SkeletonRows(kind: .text, count: 3)
             }
-            ForEach(apps) { app in
+            // What needs the user first: a broken app, then one not connected yet.
+            ForEach(YouSummary.sortedForAttention(apps)) { app in
                 row(app)
             }
         }
@@ -55,9 +56,23 @@ struct ConnectedAppsView: View {
         VStack(alignment: .leading, spacing: 10) {
             AdaptiveStack {
                 // Full width, so the time sits at the trailing edge, or under the name at accessibility sizes.
-                Text(app.app.capitalized).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 8) {
+                    if app.state == .connected || app.state == .broken { AppDot(state: app.state) }
+                    Text(app.app.capitalized).font(.headline)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if let alert = app.alert {
                     TimeAgoText(date: alert.createdAt).font(.subheadline).foregroundStyle(.secondaryText)
+                }
+                // A working app gets no buttons, only a problem does; its rarer actions wait in this menu.
+                if app.state == .connected {
+                    Menu {
+                        Button("Reconnect") { connecting = app }
+                        Button("Copilot only") { choosingCopilotOnly = app }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("More for \(app.app.capitalized)")
                 }
             }
             status(app)
@@ -70,8 +85,7 @@ struct ConnectedAppsView: View {
                     Button("Reconnect") { connecting = app }.buttonStyle(.primaryCapsule)
                     copilotOnlyButton(app)
                 case .connected:
-                    Button("Reconnect") { connecting = app }.buttonStyle(.secondaryCapsule)
-                    copilotOnlyButton(app)
+                    EmptyView()
                 case .copilotOnly:
                     Button("Connect") { connecting = app }.buttonStyle(.secondaryCapsule)
                 case .noConnector:
