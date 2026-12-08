@@ -62,7 +62,7 @@ enum FaceFraming {
 }
 
 private extension CGRect {
-    var area: CGFloat { width * height }
+    nonisolated var area: CGFloat { width * height }
 }
 
 /// A photo loaded once with its face found, kept for the session so scrolling back does not run Vision again.
