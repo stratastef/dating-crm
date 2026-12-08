@@ -21,7 +21,9 @@ A card is one match. Routes are in `app/cards.py`; tables are `cards` and `messa
   - `drafts`: the card's draft list, its `pending`, `copied` and `failed` drafts, newest first, so the card can dock them (ADR 0003). Sent, queued and dismissed drafts are not in it;
   - `planned_send`: autopilot's planned send, the draft it sends alone at its `send_at`, with its `timing_reason` (see "Send timing"); null when there is none;
   - `scheduled_send`: the user's scheduled send, their draft that goes out at the `send_at` they chose (Send at, see "Drafts"); null when there is none;
-  - `lead_photo_url`: the first photo attached with `POST /cards/{id}/photos`; null when unknown;
+  - `lead_photo_url`: the first photo attached to the card (by sync or `POST /cards/{id}/photos`); null when unknown;
+  - `photos`: every photo attached to the card, in the order attached, the lead photo first. A URL is stored once per card;
+  - `profile`: the match's own profile on the dating app, as the last sync read it (`MatchProfile`): `bio` (empty when unknown), `age`, `distance_mi`, `job`, `school`, `city` (null when unknown), `facts` (short lines such as "Never smokes") and `prompts` (`{"question", "answer"}`). All empty on a card made by hand or from a screenshot. Tinder gives no prompts;
   - `pipeline_group`, `reason`, `handover_trigger` and `autopilot_activity`: where the Pipeline lists the card and why (see "Pipeline");
   - `topic`: what the chat is about in a few words, such as `museums`. The call that writes a draft gives it (see "Drafts") and it is stored on the card (`cards.topic`); a later draft replaces it. Empty until the card's first draft.
 
