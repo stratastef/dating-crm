@@ -4,7 +4,7 @@ All in `app/paid_items.py`; the table is `paid_item_proposals`. A paid item is a
 
 | Route | Does |
 | --- | --- |
-| `POST /paid-items/{id}/approve` | Approve the proposal and spend the item now. The answer's `status` is `spent`, or `failed` when the app was not reached or the account holds no such item. `409` if it no longer waits, `404` if it is not the caller's. |
+| `POST /paid-items/{id}/approve` | Approve the proposal and spend the item now. The answer's `status` is `spent`, or `failed` when the app was not reached (or has no connector) or the account holds no such item. `409` if it no longer waits, `404` if it is not the caller's. |
 | `POST /paid-items/{id}/decline` | Decline the proposal. Nothing is spent. Same errors. |
 
 - A proposal is `{"id", "app", "item", "name", "reason", "status", "candidate_id", "photo_url", "cost"}`. `item` is `super_like`, `rose` or `boost`. `name` is the profile the item is for, or the app's name for a Boost. `status` goes `pending` to `declined`, or through `approved` to `spent` or `failed`. `candidate_id` is the swipe candidate the item is for and `photo_url` its first photo; both are null for a Boost. `cost` is what the item costs in the dating app's words (`"$1.99"`), null when the connector reported none.

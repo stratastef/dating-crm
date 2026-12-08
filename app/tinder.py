@@ -10,7 +10,7 @@ from datetime import date
 
 import httpx
 
-from app.connectors import Connector
+from app.connectors import Connector, unpack_session
 
 PAGE_SIZE = 60
 
@@ -77,7 +77,7 @@ class TinderConnector(Connector):
 
     def read_candidates(self, token: str) -> list[dict]:
         """The next profiles Tinder offers to swipe on: `id`, `name`, `bio` (may be empty), `photos` (URLs), `age`
-        and `distance_mi` (None when Tinder leaves them out)."""
+        and `distance_mi` (None when Tinder leaves them out), and `profile` (the `MatchProfile` fields Tinder gives)."""
         with self._client(token) as client:
             response = client.get("/v2/recs/core")
             response.raise_for_status()
@@ -89,6 +89,7 @@ class TinderConnector(Connector):
                     "photos": [photo["url"] for photo in result["user"].get("photos", [])],
                     "age": _age(result["user"].get("birth_date")),
                     "distance_mi": result.get("distance_mi"),
+                    "profile": {**_profile(result["user"]), "distance_mi": result.get("distance_mi")},
                 }
                 # Tinder answers without `results` when it has nobody left to show.
                 for result in response.json()["data"].get("results") or []
@@ -120,9 +121,11 @@ class TinderConnector(Connector):
             client.get(f"/{direction}/{profile_id}").raise_for_status()
 
     def _client(self, token: str) -> httpx.Client:
+        # In-app sign-in also stores tinder.com's own device and version headers with the token.
+        token, extra = unpack_session(token)
         return httpx.Client(
             base_url="https://api.gotinder.com",
-            headers={"X-Auth-Token": token},
+            headers={**extra, "X-Auth-Token": token},
             transport=self.transport,
             timeout=30,
         )

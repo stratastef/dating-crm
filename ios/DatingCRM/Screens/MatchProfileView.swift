@@ -204,13 +204,14 @@ extension MatchProfileView {
         }
 
         init(candidate: SwipeCandidate) {
+            let profile = candidate.profile ?? MatchProfile()
             name = candidate.name
             age = candidate.age
-            subtitle = Self.subtitle(distanceMi: candidate.distanceMi, job: nil, app: candidate.app)
+            subtitle = Self.subtitle(distanceMi: candidate.distanceMi, job: profile.job, app: candidate.app)
             photos = candidate.photos
             bio = candidate.bio
-            prompts = []
-            facts = []
+            prompts = profile.prompts ?? []
+            facts = [profile.city, profile.school].compactMap(\.self) + (profile.facts ?? [])
             suggestion = (candidate.suggestion, candidate.reason)
         }
 

@@ -41,6 +41,24 @@ struct MatchProfileTests {
         #expect(person.nameAndAge == "Bea")
     }
 
+    @Test func aSwipeCandidateShowsItsJobFactsAndPrompts() async throws {
+        server.respond("""
+        [{"id": 7, "app": "hinge", "name": "Ava", "bio": "Bookstore regular.", "photos": ["https://img.test/a.jpg"],
+          "age": 29, "distance_mi": 3, "suggestion": "like", "reason": "Reads.", "source": "model", "decision": null,
+          "paid_item": null,
+          "profile": {"bio": "Bookstore regular.", "age": 29, "distance_mi": 3, "job": "Bookseller", "school": null,
+                      "city": "Park Slope", "facts": ["Cat person"],
+                      "prompts": [{"question": "My simple pleasures", "answer": "A window seat"}]}}]
+        """)
+
+        let candidate = try #require(try await server.client().swipes().first)
+        let person = MatchProfileView.Person(candidate: candidate)
+
+        #expect(person.prompts == [.init(question: "My simple pleasures", answer: "A window seat")])
+        #expect(person.facts == ["Park Slope", "Cat person"])
+        #expect(person.subtitle.contains("Bookseller") && person.subtitle.hasSuffix("Hinge"))
+    }
+
     @Test func aToneChipAsksForOneRewriteThatReplacesTheDraft() async throws {
         server.respond("""
         [{"id": 10, "card_id": 1, "kind": "reply", "status": "pending", "original": "7:30, thai basil?", "edited": null,

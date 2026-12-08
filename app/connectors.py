@@ -1,7 +1,9 @@
 """Connector contract: subclass `Connector`, declare `capabilities`, and run every capability through `call()`."""
 
+import json
 import logging
 import os
+import re
 from typing import Literal, get_args
 
 import httpx
@@ -19,6 +21,38 @@ PaidItem = Literal["super_like", "rose", "boost"]
 PAID_ITEMS = frozenset(get_args(PaidItem))
 Capability = Literal["read_matches", "read_messages", "read_candidates", "send", "like", "pass", PaidItem]
 Reason = Literal["auth failure", "ban signal", "transient"]
+
+
+# Request headers a web client sends besides its token (device and version IDs) that an app may also want from us.
+# Standard browser and transport headers are left out; the token travels on its own.
+_SKIPPED_HEADERS = frozenset(
+    {"accept", "accept-encoding", "accept-language", "authorization", "connection", "content-length",
+     "content-type", "cookie", "host", "origin", "referer", "user-agent", "x-auth-token"}
+)
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+
+
+def pack_session(token: str, headers: dict[str, str] | None) -> str:
+    """What the vault stores for a session: the bare token, or the token and the web client's extra headers as
+    JSON when there are any. `unpack_session()` reads both forms."""
+    kept = {
+        name.lower(): value
+        for name, value in (headers or {}).items()
+        if _HEADER_NAME.match(name) and name.lower() not in _SKIPPED_HEADERS and len(value) <= 512
+    }
+    kept = dict(list(kept.items())[:20])
+    return json.dumps({"token": token, "headers": kept}) if kept else token
+
+
+def unpack_session(stored: str) -> tuple[str, dict[str, str]]:
+    """The token and the extra headers of a stored session (`pack_session()`)."""
+    if stored.startswith("{"):
+        try:
+            session = json.loads(stored)
+            return session["token"], dict(session.get("headers") or {})
+        except (ValueError, KeyError, TypeError):
+            pass
+    return stored, {}
 
 
 class Connector:
