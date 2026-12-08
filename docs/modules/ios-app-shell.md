@@ -50,7 +50,6 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `.tick`, `.tap`, `.press`, `.thud`, `.done`, `.alert`, `.fail`, `.count`; `Haptic`, `.haptic(_:)` and `.haptic(_:trigger:condition:)` | `Haptics.swift` | The haptics vocabulary as `SensoryFeedback` names (see "Splash and haptics"). Where one view plays several, set `haptic = Haptic(.press)` in the action and put `.haptic(haptic)` on a view that stays on screen. For one haptic on a value, `.haptic(.done, trigger: value)`. Never call `.sensoryFeedback` directly: `.haptic` is what the Haptics switch silences. |
 | `HapticsSetting` | `Haptics.swift` | The Haptics switch under You (`@AppStorage("haptics")`, on by default, this phone only). |
 | `HourRing.play()` | `HourRing.swift`, `HourRing.ahap` | The hour: the one Core Haptics pattern. Silent on hardware without haptics and with the Haptics switch off. |
-| `HourMark(ring:dot:size:)` | `HourMark.swift` | The hour mark as a view, with how much ring is drawn and the dot's scale. The splash and the welcome animate it. |
 | `Splash(ready:finish:)` | `Splash.swift` | The animated splash. Only `DatingCRMApp` uses it. |
 | `Welcome(newAccount:finish:)` | `Welcome.swift` | The welcome after a sign-in. Only `DatingCRMApp` uses it. |
 

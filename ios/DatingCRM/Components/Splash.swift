@@ -48,7 +48,10 @@ struct Splash: View {
     }
 
     private var mark: some View {
-        HourMark(ring: motionReduced ? 1 : ring, dot: motionReduced ? 1 : dot, size: Self.size)
+        // The mark's ring spans 392 of the 512 grid, centered in the same 120 pt as before.
+        HourMark(ring: motionReduced ? 1 : ring, dot: motionReduced ? 1 : dot)
+            .frame(width: Self.size * 392 / 512, height: Self.size * 392 / 512)
+            .frame(width: Self.size, height: Self.size)
     }
 
     /// How much longer the splash stays, `elapsed` after it showed: until the dot has landed (at once with motion

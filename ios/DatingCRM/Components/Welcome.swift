@@ -17,7 +17,8 @@ struct Welcome: View {
     @State private var landed = false
     @State private var words = false
 
-    private static let size: CGFloat = 168
+    /// The mark's width, ring edge to ring edge.
+    private static let size: CGFloat = 132
     static let duration: Duration = .milliseconds(2600)
 
     var title: String { newAccount ? "Welcome to Goodhour" : "Welcome back" }
@@ -30,11 +31,12 @@ struct Welcome: View {
                 if landed && !still {
                     ForEach(0..<3, id: \.self) { index in
                         Ripple(delay: Double(index) * 0.14)
-                            .frame(width: 80 * Self.size / 512, height: 80 * Self.size / 512)
-                            .offset(HourMark.dotOffset(size: Self.size))
+                            .frame(width: HourMark.dotSize(side: Self.size), height: HourMark.dotSize(side: Self.size))
+                            .offset(HourMark.dotOffset(side: Self.size))
                     }
                 }
-                HourMark(ring: still ? 1 : ring, dot: still ? 1 : dot, size: Self.size)
+                HourMark(ring: still ? 1 : ring, dot: still ? 1 : dot)
+                    .frame(width: Self.size, height: Self.size)
             }
             VStack(spacing: 8) {
                 Text(title)
