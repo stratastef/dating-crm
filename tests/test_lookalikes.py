@@ -123,3 +123,33 @@ def test_without_embeddings_there_are_no_lookalikes(app, client, llm):
 
     with app.state.engine.begin() as db:
         assert nearest(db, user_id(app), new) == []
+
+
+def test_automatic_reads_are_capped_to_recent_chats_and_a_few_an_hour(app, client):
+    from app.cards import store_profile
+    from app.reads import AUTO_READS_PER_HOUR
+
+    cards = [client.post("/cards", json={"app": "tinder", "name": f"M{i}"}).json()["id"] for i in range(12)]
+    old = client.post("/cards", json={"app": "tinder", "name": "Old"}).json()["id"]
+    with app.state.engine.begin() as db:
+        db.execute(text("UPDATE cards SET created_at = now() - interval '30 days' WHERE id = :id"), {"id": old})
+    with app.state.engine.begin() as db:
+        uid = user_id(app)
+        store_profile(db, uid, old, OUTDOORSY, [])
+        for card_id in cards:
+            store_profile(db, uid, card_id, OUTDOORSY, [])
+        queued = db.execute(
+            text("SELECT (payload->>'card_id')::bigint FROM jobs WHERE kind = 'match_read'")
+        ).scalars().all()
+
+    assert len(queued) == AUTO_READS_PER_HOUR
+    assert old not in queued  # no recent chat, not new
+
+    client.post(f"/cards/{old}/messages", json={"sender": "them", "body": "hey again"})
+    with app.state.engine.begin() as db:
+        db.execute(text("UPDATE jobs SET created_at = now() - interval '2 hours' WHERE kind = 'match_read'"))
+        store_profile(db, user_id(app), old, OUTDOORSY, [])
+        assert db.execute(
+            text("SELECT count(*) FROM jobs WHERE kind = 'match_read' AND (payload->>'card_id')::bigint = :id"),
+            {"id": old},
+        ).scalar_one() == 1  # a recent message makes it worth reading

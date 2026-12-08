@@ -5,6 +5,7 @@ for in the prompt.
 """
 
 import json
+from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ValidationError, computed_field
@@ -160,18 +161,36 @@ def make_read(card_id: int, user: CurrentUser, db: Db):
     return read(card_id, user, db)
 
 
-def queue_read(db: Connection, user_id: int, card_id: int) -> None:
-    """Queue a first match read for a synced card that has none yet, so its photos count in its vibe."""
-    has_read = db.execute(
+# Automatic first reads cost one Claude call with images each, so a first sync of hundreds of matches must not
+# read them all: only a card with a message in the last `AUTO_READ_RECENT` or made in the last day, and at most
+# `AUTO_READS_PER_HOUR` queued per user per hour. The others keep a vibe from their profile text, and the user
+# can read any card by hand.
+AUTO_READ_RECENT = timedelta(days=14)
+AUTO_READS_PER_HOUR = 10
+
+
+def queue_read(db: Connection, user_id: int, card_id: int) -> bool:
+    """Queue a first match read for a synced card that has none yet, so its photos count in its vibe, within
+    the limits above. True if it was queued."""
+    wanted = db.execute(
         text(
-            "SELECT EXISTS (SELECT 1 FROM inferences WHERE card_id = :card_id AND user_id = :user_id)"
-            " OR EXISTS (SELECT 1 FROM jobs WHERE user_id = :user_id AND kind = 'match_read' AND status = 'queued'"
-            " AND (payload->>'card_id')::bigint = :card_id)"
+            """
+            SELECT NOT EXISTS (SELECT 1 FROM inferences WHERE card_id = :card_id AND user_id = :user_id)
+               AND NOT EXISTS (SELECT 1 FROM jobs WHERE user_id = :user_id AND kind = 'match_read'
+                               AND (payload->>'card_id')::bigint = :card_id)
+               AND (EXISTS (SELECT 1 FROM cards WHERE id = :card_id AND user_id = :user_id
+                            AND created_at > now() - interval '1 day')
+                    OR EXISTS (SELECT 1 FROM messages WHERE card_id = :card_id AND user_id = :user_id
+                               AND sent_at > now() - CAST(:recent AS interval)))
+               AND (SELECT count(*) FROM jobs WHERE user_id = :user_id AND kind = 'match_read'
+                    AND created_at > now() - interval '1 hour') < :per_hour
+            """
         ),
-        {"card_id": card_id, "user_id": user_id},
+        {"card_id": card_id, "user_id": user_id, "recent": f"{AUTO_READ_RECENT.days} days", "per_hour": AUTO_READS_PER_HOUR},
     ).scalar_one()
-    if not has_read:
+    if wanted:
         enqueue(db, user_id, "match_read", {"card_id": card_id})
+    return bool(wanted)
 
 
 @handler("match_read")
