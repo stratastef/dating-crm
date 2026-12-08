@@ -1,18 +1,29 @@
 import SwiftUI
 
-/// The user's own things, opening with the Dashboard headline: autopilot controls, preferences, connected apps, calendar,
-/// profile (photos, bios and prompts, voice), notifications, the Haptics switch, privacy, the activity log, find and
-/// purge, and Sign out.
+/// The user's own things, grouped the way iOS Settings groups them. On top, the user's profile row (lead photo, the
+/// dating apps they are on, ideas for their profile), which opens `YourProfileView`, and two tiles: Autopilot's
+/// state and this week's good dates per hour. Then the groups: how Goodhour works for you (Autopilot, What you want,
+/// Swipe layout), Connections (Connected apps, Calendar), Settings (Notifications, Privacy, Haptics), Your data
+/// (Activity log, Find and purge), Help, and Sign out. Each row shows its current value.
 struct YouView: View {
     let client: APIClient
     let signOut: () async throws -> Void
-    /// The Dashboard headline did not load: the row reads "Dashboard", and the Dashboard screen shows the error.
-    @State private var dashboardFailed = false
 
     @State private var confirmsSignOut = false
     @State private var signOutError: String?
-    // Until it loads, the row is the headline's skeleton, so the list does not jump when it comes in.
+    /// The tiles and row values. Each stays nil when its call fails: the row then shows no value.
     @State private var dashboard: Dashboard?
+    @State private var dashboardFailed = false
+    @State private var pauses: Pauses?
+    @State private var autonomy: [String: AutonomyLevel]?
+    @State private var budget: Budget?
+    @State private var apps: [ConnectedApp]?
+    @State private var calendarConnected: Bool?
+    @State private var photos: [ProfilePhoto]?
+    @State private var lead: UIImage?
+    /// The photo `lead` shows, so a new lead photo loads and an unchanged one does not.
+    @State private var leadID: Int?
+    @State private var ideas: [ProfileIdea] = []
     /// The Haptics switch (`HapticsSetting`): kept on this phone only.
     @AppStorage(HapticsSetting.key) private var haptics = true
     @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
@@ -20,87 +31,132 @@ struct YouView: View {
     private static let top = "top"
     @State private var replayingOnboarding = false
 
-    // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`).
+    // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`). The tiles
+    // push through it too.
     @State private var opened = ProcessInfo.processInfo.environment["DCRM_OPEN"]
+
+    private var autopilot: (title: String, detail: String)? {
+        guard let pauses, let autonomy else { return nil }
+        return YouSummary.autopilot(pauses: pauses, autonomy: autonomy, budget: budget)
+    }
 
     var body: some View {
         ScrollViewReader { scroller in
             List {
-                NavigationLink {
-                    DashboardView(client: client)
-                } label: {
-                    if let dashboard {
-                        DashboardHeadline(dashboard: dashboard)
-                    } else if dashboardFailed {
-                        Text("Dashboard")
-                    } else {
-                        SkeletonHeadline()
-                    }
+                Section {
+                    NavigationLink { YourProfileView(client: client) } label: { profileRow }
                 }
                 .id(Self.top)
-                NavigationLink("Autopilot") { AutopilotView(client: client) }
-                    .tourSpotlight(.you)
-                NavigationLink("Preferences") { PreferencesView(client: client) }
-                NavigationLink("Swipe layout") { swipeLayout }
-                NavigationLink("Connected apps") { ConnectedAppsView(client: client) }
-                NavigationLink("Calendar") { CalendarView(client: client) }
                 Section {
-                    NavigationLink("Photos") { PhotosView(client: client) }
-                    NavigationLink("Bios and prompts") { BiosView(client: client) }
-                    NavigationLink("Voice") { VoiceView(client: client) }
-                } header: {
-                    Text("Profile").foregroundStyle(Color.primary)
+                    HStack(spacing: 10) {
+                        tile(
+                            "autopilot", label: "Autopilot", dot: autopilot?.title == "On",
+                            value: autopilot?.title ?? "–", detail: autopilot?.detail ?? "")
+                        .tourSpotlight(.you)
+                        tile(
+                            "dashboard", label: "This week", dot: false,
+                            value: dashboard?.thisWeek.map(Self.rate) ?? "–",
+                            detail: dashboard?.thisWeek == nil
+                                ? (dashboardFailed ? "Open the Dashboard" : "No time recorded yet") : "good dates per hour")
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
                 Section {
-                    NavigationLink("Notifications") { NotificationsView(client: client) }
-                    Toggle("Haptics", isOn: $haptics)
-                        // Under the root `.tint(.primary)` an "on" switch is white on white in dark mode.
-                        .tint(.green)
-                        .onChange(of: haptics) { _, on in if on { Haptics.play(.press) } }  // so the user feels it is on
-                    NavigationLink("Privacy") { PrivacyView(client: client) }
-                    NavigationLink("Activity log") { ActivityLogView(client: client) }
-                    NavigationLink("Find and purge") { PurgeView(client: client) }
+                    NavigationLink { AutopilotView(client: client) } label: {
+                        SettingsLabel(title: "Autopilot", symbol: "bolt", value: autopilot?.title)
+                    }
+                    NavigationLink { PreferencesView(client: client) } label: {
+                        SettingsLabel(title: "What you want", symbol: "heart")
+                    }
+                    NavigationLink { swipeLayout } label: {
+                        SettingsLabel(title: "Swipe layout", symbol: "square.stack")
+                    }
                 } header: {
-                    Text("Settings").foregroundStyle(Color.primary)
+                    header("How Goodhour works for you")
                 }
                 Section {
-                    // `MainTabView` shows the tour again, from Today. Back to the top first, so the tour's last step finds
-                    // the Autopilot row on screen.
-                    Button("Replay the tour") {
+                    NavigationLink { ConnectedAppsView(client: client) } label: {
+                        SettingsLabel(
+                            title: "Connected apps", symbol: "link", value: appsValue,
+                            attention: apps?.contains { $0.state == .broken } == true)
+                    }
+                    NavigationLink { CalendarView(client: client) } label: {
+                        SettingsLabel(title: "Calendar", symbol: "calendar", value: calendarConnected.map { $0 ? "Connected" : "Off" })
+                    }
+                } header: {
+                    header("Connections")
+                }
+                Section {
+                    NavigationLink { NotificationsView(client: client) } label: {
+                        SettingsLabel(title: "Notifications", symbol: "bell")
+                    }
+                    NavigationLink { PrivacyView(client: client) } label: {
+                        SettingsLabel(title: "Privacy", symbol: "lock")
+                    }
+                    Toggle(isOn: $haptics) {
+                        SettingsLabel(title: "Haptics", symbol: "iphone.radiowaves.left.and.right")
+                    }
+                    // Under the root `.tint(.primary)` an "on" switch is white on white in dark mode.
+                    .tint(.green)
+                    .onChange(of: haptics) { _, on in if on { Haptics.play(.press) } }  // so the user feels it is on
+                } header: {
+                    header("Settings")
+                }
+                Section {
+                    NavigationLink { ActivityLogView(client: client) } label: {
+                        SettingsLabel(title: "Activity log", symbol: "list.bullet")
+                    }
+                    NavigationLink { PurgeView(client: client) } label: {
+                        SettingsLabel(title: "Find and purge", symbol: "trash")
+                    }
+                } header: {
+                    header("Your data")
+                }
+                Section {
+                    // `MainTabView` shows the tour again, from Today. Back to the top first, so the tour's last step
+                    // finds the Autopilot tile on screen.
+                    Button {
                         scroller.scrollTo(Self.top, anchor: .top)
                         tourSeen = false
+                    } label: {
+                        SettingsLabel(title: "Replay the tour", symbol: "arrow.counterclockwise")
                     }
-                    Button("Replay onboarding") { replayingOnboarding = true }
+                    Button { replayingOnboarding = true } label: {
+                        SettingsLabel(title: "Replay onboarding", symbol: "sparkles")
+                    }
                 } header: {
-                    Text("Help").foregroundStyle(Color.primary)
+                    header("Help")
                 }
                 Section {
-                    Button("Sign out") { confirmsSignOut = true }
-                        .confirmationDialog("Sign out of Goodhour?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
-                            Button("Sign out", role: .destructive) { Task { await attemptSignOut() } }
-                        } message: {
-                            Text("This phone stops getting your notifications. Your other devices stay signed in.")
-                        }
+                    Button { confirmsSignOut = true } label: {
+                        SettingsLabel(title: "Sign out", symbol: "rectangle.portrait.and.arrow.right")
+                    }
+                    .confirmationDialog("Sign out of Goodhour?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
+                        Button("Sign out", role: .destructive) { Task { await attemptSignOut() } }
+                    } message: {
+                        Text("This phone stops getting your notifications. Your other devices stay signed in.")
+                    }
                     if let signOutError {
                         ErrorRow(text: signOutError) { await attemptSignOut() }
                     }
-                } header: {
-                    Text("Account").foregroundStyle(Color.primary)
                 }
             }
+            // The root sets `.plain`; You is grouped like iOS Settings.
+            .listStyle(.insetGrouped)
             .navigationTitle("You")
+            .refreshable { await load() }
+            // Again on every return, so a value changed on an inner screen shows here.
+            .task { await load() }
         }
         .fullScreenCover(isPresented: $replayingOnboarding) {
             ReplayOnboarding(client: client) { replayingOnboarding = false }
-        }
-        .task {
-            dashboard = try? await client.dashboard()
-            dashboardFailed = dashboard == nil
         }
         .navigationDestination(item: $opened) { screen in
             switch screen {
             case "dashboard": DashboardView(client: client)
             case "autopilot": AutopilotView(client: client)
+            case "profile": YourProfileView(client: client)
             case "voice": VoiceView(client: client)
             case "preferences": PreferencesView(client: client)
             case "connected-apps": ConnectedAppsView(client: client)
@@ -117,6 +173,117 @@ struct YouView: View {
         }
     }
 
+    /// The lead photo (or a person symbol), "Your profile", the dating apps as dots, and the ideas count.
+    private var profileRow: some View {
+        HStack(spacing: 14) {
+            Group {
+                if let lead {
+                    Image(uiImage: lead).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(.accent)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.accentSoft)
+                }
+            }
+            .frame(width: 60, height: 60)
+            .clipShape(.circle)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Your profile").font(.title3.bold())
+                let onApps = YouSummary.datingApps(apps ?? [])
+                if !onApps.isEmpty {
+                    HStack(spacing: 10) {
+                        ForEach(onApps) { app in
+                            HStack(spacing: 5) {
+                                AppDot(state: app.state)
+                                Text(app.app.capitalized)
+                            }
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondaryText)
+                }
+                Text(profileLine).font(.subheadline).foregroundStyle(ideas.isEmpty ? AnyShapeStyle(Color.secondaryText) : AnyShapeStyle(Color.accent))
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var profileLine: String {
+        if !ideas.isEmpty { return "\(ideas.count) idea\(ideas.count == 1 ? "" : "s") for your profile" }
+        guard let photos else { return "Photos, bios and voice" }
+        return photos.isEmpty ? "Add your photos" : "\(photos.count) photo\(photos.count == 1 ? "" : "s"), bios and voice"
+    }
+
+    /// "Tinder" when one app is connected; "Sign in" when one broke; nil until loaded.
+    private var appsValue: String? {
+        guard let apps else { return nil }
+        if apps.contains(where: { $0.state == .broken }) { return "Sign in" }
+        let connected = apps.filter { $0.state == .connected }.map { $0.app.capitalized }
+        return connected.isEmpty ? "None" : YouSummary.sentence(connected)
+    }
+
+    /// A tap target in a tile: its label, its value large, and what the value means. Pushes `screen` through `opened`.
+    private func tile(_ screen: String, label: String, dot: Bool, value: String, detail: String) -> some View {
+        Button { opened = screen } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    if dot { Circle().fill(Color.green).frame(width: 8, height: 8) }
+                    Text(label)
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondaryText)
+                Text(value)
+                    .font(.title2.bold())
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondaryText)
+                    .lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .padding(13)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+            .contentShape(.rect(cornerRadius: 20))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title).foregroundStyle(.secondaryText)  // the system grey is under 4.5:1
+    }
+
+    private func load() async {
+        // One call after another, like every screen here; each failure leaves only its own value empty.
+        dashboard = try? await client.dashboard()
+        dashboardFailed = dashboard == nil
+        pauses = try? await client.pauses()
+        autonomy = try? await client.autonomy()
+        budget = try? await client.budget()
+        apps = try? await client.connectedApps()
+        calendarConnected = try? await client.calendarConnected()
+        photos = try? await client.photos()
+        guard let photos else { return }
+        let onApps = YouSummary.datingApps(apps ?? []).map(\.app)
+        var bios: [String: Bio] = [:]
+        for app in onApps { bios[app] = try? await client.bio(app: app) }
+        let voice = try? await client.voice()
+        ideas = YouSummary.ideas(photos: photos, bios: bios, voice: voice, apps: onApps)
+        let first = YourProfileView.ordered(photos).first
+        if first?.id != leadID {
+            var image: UIImage?
+            if let first { image = (try? await client.photoImage(id: first.id)).flatMap(UIImage.init(data:)) }
+            lead = image
+            leadID = first?.id
+        }
+    }
+
     private func attemptSignOut() async {
         do {
             try await signOut()
@@ -127,6 +294,10 @@ struct YouView: View {
 
     private var swipeLayout: some View {
         List { SwipeLayoutSection(client: client) }.navigationTitle("Swipe layout")
+    }
+
+    private static func rate(_ perHour: Double) -> String {
+        perHour.formatted(.number.precision(.fractionLength(2)))
     }
 }
 
