@@ -4,7 +4,8 @@ import SwiftUI
 /// in state that lives as long as the process, so a resume never shows it. The generated launch screen before it is
 /// blank paper, so nothing jumps. The hour ring draws clockwise from just past one o'clock, the dot lands at one
 /// o'clock, the wordmark rises. With motion reduced, the finished mark shows for 600 ms, then fades.
-/// No haptic: it would play on every cold start and mean nothing.
+/// The hour haptic traces the mark as it draws, landing with the dot (Stefan's call, 2026-12-08); with motion reduced,
+/// one soft tap as the finished mark shows.
 struct Splash: View {
     /// Today's first load is over, or there is no Today to wait for.
     let ready: Bool
@@ -46,11 +47,18 @@ struct Splash: View {
             if phase == .active, shown == nil { shown = .now }
         }
         .task(id: shown) {
-            guard shown != nil, !motionReduced else { return }
+            guard shown != nil else { return }
+            guard !motionReduced else {
+                UIImpactFeedbackGenerator(style: .soft).impactOccurred()  // just the landing
+                return
+            }
             withAnimation(.easeInOut(duration: 0.52).delay(0.12)) { ring = 1 }
             withAnimation(.easeOut(duration: 0.18).delay(0.56)) { dot = 1.18 }
             withAnimation(.easeOut(duration: 0.32).delay(0.76)) { word = true }
-            try? await Task.sleep(for: .milliseconds(740))
+            // The hour's six rising taps run under the ring; its full tap, 450 ms in, lands with the dot at 740 ms.
+            try? await Task.sleep(for: .milliseconds(290))
+            HourRing.play()
+            try? await Task.sleep(for: .milliseconds(450))
             withAnimation(.spring(duration: 0.18, bounce: 0.45)) { dot = 1 }  // damping 0.55, settled by 920 ms
         }
         .task(id: Gate(ready: ready, shown: shown)) {

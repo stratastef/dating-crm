@@ -17,7 +17,7 @@ The design is the "Animated splash" artboard on the brand canvas.
 - **Never longer than the load.** If the session check and Today's data are ready before the wordmark has risen (1080 ms), let the animation finish and hold, then fade to Today. Cutting at the dot's landing (0.9 s) left the wordmark half risen. The splash never makes anyone wait.
 - **Dark mode:** white ring, `#A5B4FC` dot, on black.
 - **Reduce Motion and Low Power Mode:** the finished mark holds for 600 ms (leaving at once read as a flicker), then one 300 ms fade, the same rule as ADR 0009's motion.
-- **No haptic on launch.** It would fire on every cold start and mean nothing.
+- **The hour on launch** (Stefan, 2026-12-08). Six light taps rise under the ring, and the full tap lands with the dot. With motion reduced, one soft tap. It follows the iPhone's System Haptics switch, and the in-app Haptics switch once that ships.
 
 ## Haptics
 
@@ -29,7 +29,7 @@ Duolingo answers every answer at once with the same cue each time: a sound, a co
 2. **Causal.** A haptic answers something the user just did, or something happening on the screen they are looking at. This follows Apple's guidance on [playing haptics](https://developer.apple.com/design/human-interface-guidelines/playing-haptics). Never for autopilot work in the background.
 3. **Always paired with a visible change.** A haptic never stands alone.
 4. **Celebrate outcomes, not activity.** The big pattern is kept for a date set and a good date rated. Duolingo's engagement loops stay out: no streaks, no haptic nudges, nothing that pulls the user back (voice rule 5 in [README.md](README.md)).
-5. **Quiet by default.** Scrolling, tab switches, navigation and the splash stay silent.
+5. **Quiet by default.** Scrolling, tab switches, navigation stay silent. The splash plays the hour, the one exception, as the brand moment of every launch.
 
 ### The vocabulary
 
@@ -81,7 +81,7 @@ Seven system haptics and one custom pattern. Every place in the app uses one of 
 | You | Pause all off | press |
 | You | Change an autonomy level | tick |
 | Anywhere | Send failed, connector signed out, AI budget reached | fail |
-| Splash | Any | none |
+| Splash | Cold launch | the hour (soft tap with motion reduced) |
 
 ### Building it
 
