@@ -20,12 +20,20 @@ extension ShapeStyle where Self == Color {
 
 private extension Color {
     init(light: UInt32, dark: UInt32) {
-        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: dark) : UIColor(rgb: light) })
+        self.init(uiColor: .dynamic(light: UIColor(rgb: light), dark: UIColor(rgb: dark)))
+    }
+}
+
+extension UIColor {
+    /// A color that follows light and dark mode. SwiftUI resolves it on its render thread while it animates, so the
+    /// provider must not be main-actor isolated (the target's default): an isolated one traps there.
+    nonisolated static func dynamic(light: UIColor, dark: UIColor) -> UIColor {
+        UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light }
     }
 }
 
 private extension UIColor {
-    convenience init(rgb: UInt32) {
+    nonisolated convenience init(rgb: UInt32) {
         self.init(
             red: CGFloat(rgb >> 16 & 0xFF) / 255, green: CGFloat(rgb >> 8 & 0xFF) / 255, blue: CGFloat(rgb & 0xFF) / 255,
             alpha: 1)

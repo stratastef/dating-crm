@@ -64,7 +64,8 @@ jobs:
       packages: write
     env:
       IMAGE: ghcr.io/stratastef/dating-crm:${{ github.sha }}
-      VPS: deploy@74.208.250.12
+      # The SSH target and its host key are secrets, so they stay out of the public repo and its public logs.
+      VPS: ${{ secrets.DEPLOY_HOST }}
       PUBLIC_URL: https://crm.mithrandir.one
     steps:
       - uses: actions/checkout@v4
@@ -78,10 +79,14 @@ jobs:
       - name: Load the deploy key and pin the VPS host key
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
+          if [ -z "$VPS" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+            echo "::error::Set the DEPLOY_HOST and DEPLOY_KNOWN_HOSTS secrets (docs/deploy.md)."; exit 1
+          fi
           install -d -m 700 ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
-          echo "74.208.250.12 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDQwVVaKS+7LJLDpBh5RzUVBF5cUrVWJokpkGcfifVkW" > ~/.ssh/known_hosts
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
       - name: Start the new image on the VPS
         env:
           PRODUCTION_ENV: ${{ secrets.PRODUCTION_ENV }}
