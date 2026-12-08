@@ -436,6 +436,7 @@ private struct ColorField: View {
     let live: Bool
 
     @State private var visible = false
+    @Environment(\.colorScheme) private var scheme
     private static let duration = 1.8
     /// One slow breath, in seconds.
     private static let breath = 14.0
@@ -456,6 +457,7 @@ private struct ColorField: View {
     /// The field at `wave`, 0 at rest to 1 at the height of the swell, with `breathing` (-1 to 1) on top.
     private func mesh(wave: Double, breathing: Double) -> some View {
         let page = Color(uiColor: .systemBackground)
+        let dark = scheme == .dark
         let tone = Self.tone(part)
         let drift = Float(wave) + 0.12 * Float(breathing)
         let sway = Float(0.04 * breathing)
@@ -467,8 +469,10 @@ private struct ColorField: View {
             [0, 1], [0.5, 1], [1, 1],
         ]
         let colors: [Color] = [
-            .accent.opacity(0.55), .accent.opacity(0.35), Self.amber.opacity(0.35),
-            Self.pink.opacity((0.2 + 0.2 * wave + 0.12 * heat) * tone.pink),
+            // On black, amber goes muddy brown: dark mode takes pink in that corner. And less pink behind the
+            // header sentence in dark mode, which keeps the accent count's contrast.
+            .accent.opacity(0.55), .accent.opacity(0.35), dark ? Self.pink.opacity(0.3) : Self.amber.opacity(0.35),
+            Self.pink.opacity((0.2 + 0.2 * wave + 0.12 * heat) * tone.pink * (dark ? 0.6 : 1)),
             .accent.opacity(0.12 * glow),
             Self.amber.opacity(0.15 * glow * tone.amber),
             page, page, page,
