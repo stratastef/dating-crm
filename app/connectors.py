@@ -65,6 +65,11 @@ class Connector:
     app: str
     capabilities: frozenset[Capability] = frozenset()
 
+    @staticmethod
+    def token_problem(token: str) -> str | None:
+        """Why a pasted session token cannot be this app's, or None. The answer must not quote the token."""
+        return None
+
     def read_matches(self, token: str) -> list[dict]:
         raise NotImplementedError
 

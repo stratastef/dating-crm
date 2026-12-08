@@ -24,6 +24,13 @@ struct ConnectAppSheet: View {
             "Click any request to api.gotinder.com and copy the value of its X-Auth-Token request header.",
             "Paste it below. A Mac signed in to your Apple Account shares its clipboard with this iPhone.",
         ],
+        // shortcut: Hinge has no website to copy a token from, so a script signs in by text message.
+        "hinge": [
+            "You need a computer with this app's code for this. In its folder, run: uv run python -m app.hinge_login +1 and your Hinge phone number.",
+            "Type the code Hinge texts you, and the one it emails you if it asks.",
+            "It prints one line that starts with {\"token\". Copy all of it.",
+            "Paste it below. A Mac signed in to your Apple Account shares its clipboard with this iPhone.",
+        ],
     ]
 
     private var name: String { app.capitalized }

@@ -1,0 +1,110 @@
+{
+  "channels": [
+    {
+      "channel_url": "sendbird_group_channel_cleo",
+      "name": "",
+      "custom_type": "",
+      "freeze": false,
+      "member_count": 2,
+      "created_at": 1763600000000,
+      "invited_at": 1763600000000,
+      "members": [
+        {
+          "user_id": "5e1f00000000000000000001",
+          "nickname": "Stefan",
+          "profile_url": "",
+          "state": "joined",
+          "is_active": true
+        },
+        {
+          "user_id": "5e1f0000000000000000c003",
+          "nickname": "Cleo",
+          "profile_url": "",
+          "state": "joined",
+          "is_active": true
+        }
+      ],
+      "last_message": {
+        "type": "MESG",
+        "message_id": 3004,
+        "message": "All good. Coffee on Friday?",
+        "created_at": 1763748000000,
+        "channel_url": "",
+        "custom_type": "",
+        "data": "",
+        "user": {
+          "user_id": "5e1f0000000000000000c003",
+          "nickname": "Cleo"
+        }
+      },
+      "unread_message_count": 0
+    },
+    {
+      "channel_url": "sendbird_group_channel_bea",
+      "name": "",
+      "custom_type": "",
+      "freeze": false,
+      "member_count": 2,
+      "created_at": 1763600000000,
+      "invited_at": 1763600000000,
+      "members": [
+        {
+          "user_id": "5e1f00000000000000000001",
+          "nickname": "Stefan",
+          "profile_url": "",
+          "state": "joined",
+          "is_active": true
+        },
+        {
+          "user_id": "5e1f0000000000000000b002",
+          "nickname": "Bea",
+          "profile_url": "",
+          "state": "joined",
+          "is_active": true
+        }
+      ],
+      "last_message": {
+        "type": "MESG",
+        "message_id": 2001,
+        "message": "Hello there",
+        "created_at": 1763740000000,
+        "channel_url": "",
+        "custom_type": "",
+        "data": "",
+        "user": {
+          "user_id": "5e1f0000000000000000b002",
+          "nickname": "Bea"
+        }
+      },
+      "unread_message_count": 0
+    },
+    {
+      "channel_url": "sendbird_group_channel_ana",
+      "name": "",
+      "custom_type": "",
+      "freeze": false,
+      "member_count": 2,
+      "created_at": 1763600000000,
+      "invited_at": 1763600000000,
+      "members": [
+        {
+          "user_id": "5e1f00000000000000000001",
+          "nickname": "Stefan",
+          "profile_url": "",
+          "state": "joined",
+          "is_active": true
+        },
+        {
+          "user_id": "5e1f0000000000000000a001",
+          "nickname": "Ana",
+          "profile_url": "",
+          "state": "joined",
+          "is_active": true
+        }
+      ],
+      "last_message": null,
+      "unread_message_count": 0
+    }
+  ],
+  "next": ""
+}

@@ -11,6 +11,7 @@ from sqlalchemy import Connection, text
 from app.auth import CurrentUser, Db
 from app.cards import has_message, store_profile, upsert_card, upsert_message
 from app.connectors import CapabilityFailed, CapabilityUnavailable, Connector, alerts, call, pack_session
+from app.hinge import HingeConnector
 from app.jobs import enqueue, handler
 from app.tinder import OneChatRefused, TinderConnector
 from app.vault import delete_token, read_token, store_token
@@ -18,7 +19,7 @@ from app.vault import delete_token, read_token, store_token
 router = APIRouter()
 
 # The apps that have a connector. Add each new connector here.
-CONNECTORS: dict[str, type[Connector]] = {"tinder": TinderConnector}
+CONNECTORS: dict[str, type[Connector]] = {"tinder": TinderConnector, "hinge": HingeConnector}
 
 # Every dating app Connected apps lists. On one without a connector the app drafts and the user copies.
 DATING_APPS = ("tinder", "hinge", "bumble")
@@ -37,6 +38,9 @@ def submit_token(app: str, session: SessionToken, user: CurrentUser, db: Db) -> 
     """Store the user's session token for an app, re-enable its connector and sync now."""
     if app not in CONNECTORS:
         raise HTTPException(status_code=404, detail="no connector for this app")
+    problem = CONNECTORS[app].token_problem(session.token)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
     store_token(db, user.id, app, pack_session(session.token, session.headers))
     # A fresh token is the user's fix for a broken connector, and their way back from copilot-only.
     where = {"user_id": user.id, "app": app}

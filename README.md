@@ -54,6 +54,8 @@ Product spec: [Dating CRM Spec.md](Dating%20CRM%20Spec.md). Agent docs: `CLAUDE.
 | `app/handover.py` | Handover: pauses a card on a handover trigger, suggested replies, take-over and hand-back, `is_paused()` |
 | `app/chat_autopilot.py` | Chat autopilot: the `chat_reply` job, `GET` and `PUT /settings/ai-disclosure` |
 | `app/tinder.py` | `TinderConnector`: reads matches and messages from Tinder's unofficial web API |
+| `app/hinge.py` | `HingeConnector`: reads matches and messages from Hinge's unofficial phone API and its Sendbird chat. Read-only |
+| `app/hinge_login.py` | `python -m app.hinge_login +1...` signs in to Hinge by text message and prints the token to paste |
 | `app/sync.py` | `PUT /connectors/{app}/token`, Connected apps (`GET /connectors`, `PUT /connectors/{app}/copilot-only`) and the `sync_matches` job |
 | `app/purge.py` | Find and purge: `GET /people`, `GET /people/candidates`, `POST /people/purge` |
 | `app/tombstones.py` | `bury()` and `is_buried()`: a purged person is not stored again |
@@ -107,6 +109,7 @@ Read the doc for a module before you change it or call it. Review rules live in 
 - [Swipe autopilot](docs/modules/swipe-autopilot.md)
 - [Paid items](docs/modules/paid-items.md)
 - [Tinder connector](docs/modules/tinder-connector.md)
+- [Hinge connector](docs/modules/hinge-connector.md)
 - [iOS app shell and shared components](docs/modules/ios-app-shell.md)
 - [Sign-in](docs/modules/sign-in.md)
 - [Today](docs/modules/today.md)

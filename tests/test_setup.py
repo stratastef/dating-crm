@@ -15,9 +15,9 @@ def test_the_dating_apps_step_is_done_once_an_app_is_connected(client):
     assert done(client)["dating_apps"] is True
 
 
-def test_choosing_copilot_only_for_every_dating_app_counts_as_the_dating_apps_step_done(client):
-    # Tinder is the only app with a connector: the others are copilot-only already, with nothing to choose.
-    assert [app["state"] for app in client.get("/connectors").json()] == ["not_connected", "no_connector", "no_connector"]
+def test_choosing_copilot_only_for_a_dating_app_counts_as_the_dating_apps_step_done(client):
+    # Bumble has no connector: it is copilot-only already, with nothing to choose.
+    assert [app["state"] for app in client.get("/connectors").json()] == ["not_connected", "not_connected", "no_connector"]
 
     assert client.put("/connectors/tinder/copilot-only").status_code == 204
 

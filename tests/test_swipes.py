@@ -244,7 +244,7 @@ def test_a_candidate_shows_age_distance_and_the_super_like_proposed_for_them_whi
 
 def test_suggestions_need_a_stored_token_and_a_known_app(client, tinder):
     assert client.post("/swipes/tinder/suggestions").status_code == 409
-    assert client.post("/swipes/hinge/suggestions").status_code == 404
+    assert client.post("/swipes/bumble/suggestions").status_code == 404
     assert tinder.requests == []
 
 
