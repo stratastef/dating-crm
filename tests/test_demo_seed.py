@@ -31,3 +31,17 @@ def test_demo_seed_remove_leaves_real_cards(app, client):
 
     assert [card["id"] for card in client.get("/cards").json()] == [real["id"]]
     assert client.get("/swipes").json() == []
+
+
+def test_demo_seed_swipes_refills_the_swipe_tab_and_keeps_the_cards(app, client):
+    user_id = _user_id(app, "user@example.com")
+    with app.state.engine.begin() as connection:
+        demo_seed.seed(connection, user_id)
+        connection.execute(text("UPDATE swipe_candidates SET decision = 'like' WHERE user_id = :id"), {"id": user_id})
+    assert client.get("/swipes").json() == []
+
+    with app.state.engine.begin() as connection:
+        demo_seed.seed_swipes(connection, user_id)
+
+    assert len(client.get("/swipes").json()) == len(demo_seed.CANDIDATES)
+    assert len(client.get("/cards").json()) == len(demo_seed.CARDS)

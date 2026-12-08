@@ -1,7 +1,7 @@
 """Demo data: made-up matches, chats, drafts, swipes and settings for one account, so every screen has something
 to show in a demo. Nothing here is a real person.
 
-`python -m app.demo_seed <user_id>` adds it, `python -m app.demo_seed <user_id> --remove` takes it away again.
+`python -m app.demo_seed <user_id>` adds it, `python -m app.demo_seed <user_id> --remove` takes it away again, and `--swipes` refills only the Swipe tab.
 Every seeded card and swipe profile has an ID starting with `demo-`, which is how `--remove` finds them; deleting a
 card also deletes its messages, drafts, reads, photos and audit log entries.
 
@@ -252,12 +252,61 @@ CANDIDATES = [
         "like",
         "Loves hiking; a bit far away.",
     ),
+    (
+        "nina",
+        "Nina",
+        "hinge",
+        28,
+        5,
+        "Pottery class dropout, still makes mugs. Ask me about my sourdough starter.",
+        "like",
+        "Creative and homey; you both list baking.",
+    ),
+    (
+        "omar",
+        "Omar",
+        "bumble",
+        32,
+        9,
+        "Cyclist, podcast addict, terrible at karaoke but committed.",
+        "like",
+        "Active, and his prompts match your sense of humour.",
+    ),
+    (
+        "kira",
+        "Kira",
+        "hinge",
+        26,
+        40,
+        "Only in town for the winter, then off to Bali.",
+        "pass",
+        "Leaving soon and far away: doesn't fit what you want.",
+    ),
+    (
+        "theo",
+        "Theo",
+        "bumble",
+        34,
+        6,
+        "Architect. Will redesign your living room uninvited.",
+        "like",
+        "Wants something serious and lives close by.",
+    ),
+    (
+        "ivy",
+        "Ivy",
+        "hinge",
+        29,
+        4,
+        "Smoker, night owl, allergic to mornings.",
+        "pass",
+        "Smokes, which is one of your dealbreakers.",
+    ),
 ]
 
 
-def _remove(db: Connection, user_id: int) -> None:
+def _remove_swipes(db: Connection, user_id: int) -> None:
     where = {"user_id": user_id, "prefix": PREFIX + "%"}
-    db.execute(text("DELETE FROM cards WHERE user_id = :user_id AND external_id LIKE :prefix"), where)
     db.execute(
         text(
             "DELETE FROM paid_item_proposals WHERE user_id = :user_id AND candidate_id IN"
@@ -266,6 +315,57 @@ def _remove(db: Connection, user_id: int) -> None:
         where,
     )
     db.execute(text("DELETE FROM swipe_candidates WHERE user_id = :user_id AND profile_id LIKE :prefix"), where)
+
+
+def seed_swipes(db: Connection, user_id: int) -> dict[str, int]:
+    """Replace the demo swipe profiles with fresh, undecided ones and a Rose to approve. Returns their IDs by key.
+
+    Swiping uses them up, so `--swipes` runs this alone to fill the Swipe tab again without touching the cards.
+    """
+    _remove_swipes(db, user_id)
+    candidate_ids: dict[str, int] = {}
+    for key, name, app, age, distance, bio, suggestion, reason in CANDIDATES:
+        candidate_ids[key] = db.execute(
+            text(
+                """
+                INSERT INTO swipe_candidates (user_id, app, profile_id, name, bio, photos, age, distance_mi,
+                                              suggestion, reason, source)
+                VALUES (:user_id, :app, :profile_id, :name, :bio, CAST(:photos AS jsonb), :age, :distance,
+                        :suggestion, :reason, 'model')
+                RETURNING id
+                """
+            ),
+            {
+                "user_id": user_id,
+                "app": app,
+                "profile_id": PREFIX + key,
+                "name": name,
+                "bio": bio,
+                "photos": json.dumps([_photo(f"{key}-{n}") for n in range(3)]),
+                "age": age,
+                "distance": distance,
+                "suggestion": suggestion,
+                "reason": reason,
+            },
+        ).scalar_one()
+    db.execute(
+        text(
+            "INSERT INTO paid_item_proposals (user_id, app, item, candidate_id, reason, cost)"
+            " VALUES (:user_id, 'hinge', 'rose', :candidate_id, :reason, '$3.99')"
+        ),
+        {
+            "user_id": user_id,
+            "candidate_id": candidate_ids["zoe"],
+            "reason": "Zoe is your strongest match this week; a Rose puts you at the top of her list.",
+        },
+    )
+    return candidate_ids
+
+
+def _remove(db: Connection, user_id: int) -> None:
+    where = {"user_id": user_id, "prefix": PREFIX + "%"}
+    db.execute(text("DELETE FROM cards WHERE user_id = :user_id AND external_id LIKE :prefix"), where)
+    _remove_swipes(db, user_id)
     db.execute(text("DELETE FROM llm_calls WHERE user_id = :user_id AND model LIKE :prefix"), where)
 
 
@@ -384,42 +484,7 @@ def seed(db: Connection, user_id: int, now: datetime | None = None) -> None:
             ],
         )
 
-    candidate_ids: dict[str, int] = {}
-    for key, name, app, age, distance, bio, suggestion, reason in CANDIDATES:
-        candidate_ids[key] = db.execute(
-            text(
-                """
-                INSERT INTO swipe_candidates (user_id, app, profile_id, name, bio, photos, age, distance_mi,
-                                              suggestion, reason, source)
-                VALUES (:user_id, :app, :profile_id, :name, :bio, CAST(:photos AS jsonb), :age, :distance,
-                        :suggestion, :reason, 'model')
-                RETURNING id
-                """
-            ),
-            {
-                "user_id": user_id,
-                "app": app,
-                "profile_id": PREFIX + key,
-                "name": name,
-                "bio": bio,
-                "photos": json.dumps([_photo(f"{key}-{n}") for n in range(3)]),
-                "age": age,
-                "distance": distance,
-                "suggestion": suggestion,
-                "reason": reason,
-            },
-        ).scalar_one()
-    db.execute(
-        text(
-            "INSERT INTO paid_item_proposals (user_id, app, item, candidate_id, reason, cost)"
-            " VALUES (:user_id, 'hinge', 'rose', :candidate_id, :reason, '$3.99')"
-        ),
-        {
-            "user_id": user_id,
-            "candidate_id": candidate_ids["zoe"],
-            "reason": "Zoe is your strongest match this week; a Rose puts you at the top of her list.",
-        },
-    )
+    candidate_ids = seed_swipes(db, user_id)
 
     # What the activity log and the dashboard show: past actions, AI spend and time in the app.
     actions = [
@@ -537,7 +602,10 @@ def seed(db: Connection, user_id: int, now: datetime | None = None) -> None:
 if __name__ == "__main__":
     user = int(sys.argv[1])
     with create_engine(database_url()).begin() as connection:
-        if "--remove" in sys.argv:
+        if "--swipes" in sys.argv:
+            seed_swipes(connection, user)
+            print(f"Seeded {len(CANDIDATES)} fresh swipe profiles for user {user}.")
+        elif "--remove" in sys.argv:
             _remove(connection, user)
             print(f"Removed the demo data of user {user}.")
         else:
