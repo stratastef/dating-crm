@@ -154,7 +154,8 @@ struct TodayView: View {
                     hot: today?.review.hot ?? 0,
                     live: scrolled < 300
                 )
-                    .frame(height: 360)
+                    // Taller than the header, so the fade runs on under the setup card instead of ending at its edge.
+                    .frame(height: 440)
                     // Fade out over the lower part, so the field never ends in a seam above the rows below.
                     .mask {
                         LinearGradient(
@@ -271,7 +272,8 @@ private struct Counter: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // The same gap below the count as between the greeting and the count, so the header reads as one block.
-            .padding(.bottom, Space.l)
+            // With the list's own row spacing, the same gap below the count as above it (about 48 pt).
+            .padding(.bottom, Space.xl)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -283,6 +285,8 @@ private struct Counter: View {
             .font(.display(size: size))
             .monospacedDigit()
             .foregroundStyle(.accent)
+            // The rounded digits carry about 5% side bearing: pull them back onto the 20 pt margin with the text.
+            .padding(.leading, -size * 0.05)
             .contentTransition(motionReduced ? .opacity : .numericText(value: Double(shown)))
             .animation(.snappy(duration: 0.15), value: shown)
             .accessibilityLabel(Text(review.count, format: .number))
@@ -290,7 +294,7 @@ private struct Counter: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.title3.weight(.semibold))
+            Text(title).font(.title3.weight(.medium))  // the number leads; the words follow it, under the greeting's weight
             Text(subtitle).font(.subheadline).foregroundStyle(.secondaryText)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -400,6 +404,7 @@ private struct ColorField: View {
     let live: Bool
 
     @State private var visible = false
+    @Environment(\.colorScheme) private var scheme
     private static let duration = 1.8
     /// One slow breath, in seconds.
     private static let breath = 14.0
@@ -420,6 +425,7 @@ private struct ColorField: View {
     /// The field at `wave`, 0 at rest to 1 at the height of the swell, with `breathing` (-1 to 1) on top.
     private func mesh(wave: Double, breathing: Double) -> some View {
         let page = Color(uiColor: .systemBackground)
+        let dark = scheme == .dark
         let tone = Self.tone(part)
         let drift = Float(wave) + 0.12 * Float(breathing)
         let sway = Float(0.04 * breathing)
@@ -431,8 +437,10 @@ private struct ColorField: View {
             [0, 1], [0.5, 1], [1, 1],
         ]
         let colors: [Color] = [
-            .accent.opacity(0.55), .accent.opacity(0.35), Self.amber.opacity(0.35),
-            Self.pink.opacity((0.2 + 0.2 * wave + 0.12 * heat) * tone.pink),
+            // On black, amber goes muddy brown: dark mode takes pink in that corner. And less pink behind the count,
+            // which keeps the accent number's contrast.
+            .accent.opacity(0.55), .accent.opacity(0.35), dark ? Self.pink.opacity(0.3) : Self.amber.opacity(0.35),
+            Self.pink.opacity((0.2 + 0.2 * wave + 0.12 * heat) * tone.pink * (dark ? 0.6 : 1)),
             .accent.opacity(0.12 * glow),
             Self.amber.opacity(0.15 * glow * tone.amber),
             page, page, page,

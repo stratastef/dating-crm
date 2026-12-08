@@ -174,7 +174,7 @@ struct GreetingRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, Space.s)
-        .padding(.bottom, Space.s)  // the list adds the rest: about 52 pt to the count, as between the other blocks
+        // No bottom padding: the list's row spacing alone leaves about 48 pt to the count, as below it.
         .accessibilityElement(children: .combine)
     }
 }
