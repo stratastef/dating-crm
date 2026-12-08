@@ -159,6 +159,20 @@ def test_the_submitted_token_is_stored_in_the_vault_and_not_echoed(client, app):
         assert TOKEN not in db.execute(text("SELECT string_agg(j::text, ' ') FROM jobs j")).scalar_one()
 
 
+def test_the_web_clients_headers_go_with_every_call_and_browser_headers_do_not(client, app, tinder):
+    headers = {"persistent-device-id": "dev-1", "app-version": "1070500", "platform": "web", "Cookie": "c=1"}
+    assert client.put("/connectors/tinder/token", json={"token": TOKEN, "headers": headers}).status_code == 204
+
+    run_jobs(app)
+
+    assert tinder.requests
+    for request in tinder.requests:
+        assert request.headers["X-Auth-Token"] == TOKEN
+        assert (request.headers["persistent-device-id"], request.headers["platform"]) == ("dev-1", "web")
+        assert "c=1" not in request.headers.get("cookie", "")
+    assert len(cards(client)) == 3
+
+
 def test_a_token_for_an_app_without_a_connector_is_refused(client):
     assert client.put("/connectors/grindr/token", json={"token": "x"}).status_code == 404
 

@@ -10,7 +10,7 @@ from sqlalchemy import Connection, text
 
 from app.auth import CurrentUser, Db
 from app.cards import has_message, store_profile, upsert_card, upsert_message
-from app.connectors import CapabilityUnavailable, Connector, alerts, call
+from app.connectors import CapabilityUnavailable, Connector, alerts, call, pack_session
 from app.jobs import enqueue, handler
 from app.tinder import TinderConnector
 from app.vault import delete_token, read_token, store_token
@@ -28,6 +28,8 @@ SYNC_INTERVAL = timedelta(minutes=15)
 
 class SessionToken(BaseModel):
     token: str = Field(min_length=1)
+    # The other headers the app's web client sent with the token (in-app Tinder sign-in), sent back on every call.
+    headers: dict[str, str] | None = None
 
 
 @router.put("/connectors/{app}/token", status_code=204)
@@ -35,7 +37,7 @@ def submit_token(app: str, session: SessionToken, user: CurrentUser, db: Db) -> 
     """Store the user's session token for an app, re-enable its connector and sync now."""
     if app not in CONNECTORS:
         raise HTTPException(status_code=404, detail="no connector for this app")
-    store_token(db, user.id, app, session.token)
+    store_token(db, user.id, app, pack_session(session.token, session.headers))
     # A fresh token is the user's fix for a broken connector, and their way back from copilot-only.
     where = {"user_id": user.id, "app": app}
     db.execute(text("DELETE FROM connector_alerts WHERE user_id = :user_id AND app = :app"), where)
