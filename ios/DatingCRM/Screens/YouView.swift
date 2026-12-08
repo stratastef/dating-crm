@@ -23,6 +23,7 @@ struct YouView: View {
                 if let dashboard { DashboardHeadline(dashboard: dashboard) } else { Text("Dashboard") }
             }
             NavigationLink("Autopilot") { AutopilotView(client: client) }
+                .tourSpotlight(.you)
             NavigationLink("Preferences") { PreferencesView(client: client) }
             NavigationLink("Swipe layout") { swipeLayout }
             NavigationLink("Connected apps") { ConnectedAppsView(client: client) }

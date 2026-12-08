@@ -18,6 +18,7 @@ struct MainTabView: View {
     @State private var tourStep = 0
     @State private var tourHaptic: Haptic?
     @Environment(\.tourHeld) private var tourHeld
+    @State private var spotlights = TourSpotlights()
 
     var body: some View {
         TabView(selection: $selection) {
@@ -39,14 +40,21 @@ struct MainTabView: View {
             }
         }
         .modifier(StatusStrip(client: client, tab: selection))
-        .overlay { if !tourSeen && !tourHeld { tour } }
+        .overlay {
+            if !tourSeen && !tourHeld {
+                GuidedTourOverlay(
+                    index: $tourStep, selection: $selection, haptic: $tourHaptic, spotlights: spotlights
+                ) {
+                    withAnimation(.easeInOut(duration: 0.3)) { tourSeen = true }
+                }
+                .transition(.opacity)
+            }
+        }
         .haptic(tourHaptic)
-        // The tour starts on Today, and each step opens its tab.
+        .environment(\.tourSpotlights, spotlights)
+        // The tour starts with its welcome, on Today.
         .onChange(of: tourSeen, initial: true) { _, seen in
             if !seen { tourStep = 0; selection = GuidedTour.steps[0].tab }
-        }
-        .onChange(of: tourStep) { _, step in
-            if !tourSeen { selection = GuidedTour.steps[step].tab }
         }
         // Black and white: buttons, links and the selected tab never take the accent.
         .tint(.primary)
@@ -60,22 +68,5 @@ struct MainTabView: View {
         .task {
             if let settings = try? await client.settings() { blurPhotos = settings.blurPhotos }
         }
-    }
-
-    /// A light scrim that keeps taps off the app during the tour, and the step's card above the tab bar.
-    private var tour: some View {
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.18)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-            GuidedTourCard(index: $tourStep, haptic: $tourHaptic) {
-                withAnimation(.easeInOut(duration: 0.3)) { tourSeen = true }
-                selection = .today
-            }
-            .padding(.horizontal, 16)
-            // Clears the floating tab bar, so the tab the step names stays in view.
-            .padding(.bottom, 76)
-        }
-        .transition(.opacity)
     }
 }

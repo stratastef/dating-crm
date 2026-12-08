@@ -14,6 +14,16 @@ struct GuidedTourTests {
         #expect(GuidedTour.next(after: GuidedTour.steps.count - 1) == nil)
     }
 
+    @Test func aStepOnAnotherTabWaitsForThatTabToBeTapped() {
+        #expect(GuidedTour.waitsForTap(step: 1, showing: .today) == false)
+        #expect(GuidedTour.waitsForTap(step: 2, showing: .today) == true)
+        #expect(GuidedTour.waitsForTap(step: 2, showing: .review) == false)
+    }
+
+    @Test func onlyTheWelcomeHasNoSpotlight() {
+        #expect(GuidedTour.steps.map(\.spotlit) == [false, true, true, true, true, true])
+    }
+
     @Test func copyFollowsTheVoiceRules() {
         for step in GuidedTour.steps {
             #expect(!step.body.contains("!"))

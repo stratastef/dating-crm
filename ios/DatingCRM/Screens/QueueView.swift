@@ -25,43 +25,48 @@ struct QueueView: View {
                 if review.loaded && review.items.isEmpty {
                     ContentUnavailableView("Nothing to review", systemImage: "checkmark.circle")
                         .fontDesign(.serif)
+                        .tourSpotlight(.review)
                 }
                 ForEach(review.items) { item in
-                    // Kinds this version does not know are not shown.
-                    if item.kind == "draft" || item.kind == "failed_send", let draft = item.draft {
-                        DraftItem(client: client, review: review, item: item, draft: draft) {
-                            haptic = Haptic(.tap)
-                            review.dismiss(item)
-                            toast = Toast(text: "Dismissed the draft for \(item.cardName)") { review.undo(item) }
-                        } copied: {
-                            toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
-                        } sent: { at in
-                            review.remove(item)
-                            let undo: () -> Void = { Task { await review.undoSend(item) } }
-                            if let at {  // Send at: no Undo wait, so no ring; Undo takes the scheduled send back
-                                toast = Toast(text: "Goes to \(item.cardName) \(RelativeTime.at(at))", undo: undo)
-                            } else {
-                                toast = .sending(to: item.cardName, undo: undo)
+                    Group {
+                        // Kinds this version does not know are not shown.
+                        if item.kind == "draft" || item.kind == "failed_send", let draft = item.draft {
+                            DraftItem(client: client, review: review, item: item, draft: draft) {
+                                haptic = Haptic(.tap)
+                                review.dismiss(item)
+                                toast = Toast(text: "Dismissed the draft for \(item.cardName)") { review.undo(item) }
+                            } copied: {
+                                toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
+                            } sent: { at in
+                                review.remove(item)
+                                let undo: () -> Void = { Task { await review.undoSend(item) } }
+                                if let at {  // Send at: no Undo wait, so no ring; Undo takes the scheduled send back
+                                    toast = Toast(text: "Goes to \(item.cardName) \(RelativeTime.at(at))", undo: undo)
+                                } else {
+                                    toast = .sending(to: item.cardName, undo: undo)
+                                }
                             }
+                        } else if item.kind == "copied_draft", let draft = item.draft {
+                            CopiedDraftItem(item: item, draft: draft) {
+                                haptic = Haptic(.tap)
+                                UIPasteboard.general.string = draft.text
+                                toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
+                            } clear: {
+                                haptic = Haptic(.tap)
+                                review.dismiss(item)
+                                toast = Toast(text: "Cleared the draft for \(item.cardName)") { review.undo(item) }
+                            }
+                        } else if item.kind == "handover", let cardID = item.cardID {
+                            HandoverItem(client: client, review: review, item: item, cardID: cardID) {
+                                haptic = Haptic(.tap)
+                                toast = Toast(text: "Copied")
+                            }
+                        } else if let paidItem = item.paidItem {
+                            PaidItemCard(client: client, review: review, item: item, paidItem: paidItem)
                         }
-                    } else if item.kind == "copied_draft", let draft = item.draft {
-                        CopiedDraftItem(item: item, draft: draft) {
-                            haptic = Haptic(.tap)
-                            UIPasteboard.general.string = draft.text
-                            toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
-                        } clear: {
-                            haptic = Haptic(.tap)
-                            review.dismiss(item)
-                            toast = Toast(text: "Cleared the draft for \(item.cardName)") { review.undo(item) }
-                        }
-                    } else if item.kind == "handover", let cardID = item.cardID {
-                        HandoverItem(client: client, review: review, item: item, cardID: cardID) {
-                            haptic = Haptic(.tap)
-                            toast = Toast(text: "Copied")
-                        }
-                    } else if let paidItem = item.paidItem {
-                        PaidItemCard(client: client, review: review, item: item, paidItem: paidItem)
                     }
+                    // The guided tour spotlights the first item.
+                    .tourSpotlight(.review, active: item.id == review.items.first?.id)
                 }
             }
             .padding(.horizontal, 14)

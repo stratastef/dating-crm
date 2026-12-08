@@ -1,12 +1,16 @@
+import Observation
 import SwiftUI
 
-/// The guided tour: a card above the tab bar that walks a first-time user through the five tabs, switching to each one
-/// as it goes. It shows once on this phone after sign-in (after setup for a new account); Skip ends it at any step,
-/// and You > Replay the tour shows it again. `MainTabView` hosts it.
+/// The guided tour walks a first-time user through the five tabs. Each tab's step waits for the user to tap that tab
+/// (the tab bar is the one part the scrim leaves clear), then spotlights the part of the screen it explains. It shows
+/// once on this phone after sign-in (after setup for a new account); Skip ends it at any step, and You > Help >
+/// Replay the tour shows it again. `MainTabView` hosts it as `GuidedTourOverlay`.
 extension EnvironmentValues {
     /// True while something covers the app at launch or sign-in (the splash), so the guided tour waits for it to
     /// close instead of starting underneath. `DatingCRMApp` sets it.
     @Entry var tourHeld = false
+    /// Where each tab's spotlight target is on screen. `MainTabView` provides it; `.tourSpotlight` reports to it.
+    @Entry var tourSpotlights: TourSpotlights? = nil
 }
 
 enum GuidedTour {
@@ -15,6 +19,8 @@ enum GuidedTour {
         let symbol: String
         let title: String
         let body: String
+        /// The step spotlights its tab's `.tourSpotlight` target. False for the welcome.
+        var spotlit: Bool = true
     }
 
     /// The tour has been seen or skipped on this phone. False shows it; You > Replay the tour sets it false.
@@ -31,19 +37,20 @@ enum GuidedTour {
         Step(
             tab: .today, symbol: "hand.wave",
             title: "Welcome to Goodhour",
-            body: "A quick look at the five tabs. Skip it any time, and replay it from You."),
+            body: "A quick look at the five tabs. Tap each one as it comes up. Skip it any time, and replay it from You.",
+            spotlit: false),
         Step(
             tab: .today, symbol: "calendar",
             title: "Today",
-            body: "The big number is what waits on you. Below it are today's dates, overdue next actions and chats gone quiet."),
+            body: "This number is what waits on you. Tap it to open Review. Below it are today's dates, overdue next actions and quiet chats."),
         Step(
             tab: .review, symbol: "checklist",
             title: "Review",
-            body: "Drafts written in your voice wait here. Edit one, then Send or Copy it. Nothing reaches a match until you do."),
+            body: "Drafts written in your voice wait here, one per match. Edit one, then Send or Copy it. Nothing reaches a match until you do."),
         Step(
             tab: .pipeline, symbol: "person.2",
             title: "Pipeline",
-            body: "Every match, grouped by who acts next: you, autopilot or them. Tap a card to see the chat."),
+            body: "Every match, grouped by who acts next: you, autopilot or them. Waiting for you comes first. Tap a card to see the chat."),
         Step(
             tab: .swipe, symbol: "rectangle.stack",
             title: "Swipe",
@@ -51,21 +58,151 @@ enum GuidedTour {
         Step(
             tab: .you, symbol: "person.crop.circle",
             title: "You",
-            body: "Set how much Goodhour does alone, job by job, and Pause it all with one switch. Your dashboard lives here too."),
+            body: "Autopilot sets how much Goodhour does alone, job by job, and Pause stops it all. Your dashboard lives here too."),
     ]
 
     /// The step after `index`, or nil when `index` is the last one and the tour is over.
     static func next(after index: Int) -> Int? {
         index + 1 < steps.count ? index + 1 : nil
     }
+
+    /// The step waits for its tab to be tapped: it is on another tab than the one showing.
+    static func waitsForTap(step index: Int, showing tab: MainTabView.AppTab) -> Bool {
+        steps[index].tab != tab
+    }
+}
+
+/// The frames of the tour's spotlight targets, in global coordinates, one per tab.
+@Observable final class TourSpotlights {
+    var frames: [MainTabView.AppTab: CGRect] = [:]
+}
+
+extension View {
+    /// Marks this view as what the guided tour spotlights on `tab`. `active: false` leaves it unmarked, for a row
+    /// that is only sometimes the first.
+    func tourSpotlight(_ tab: MainTabView.AppTab, active: Bool = true) -> some View {
+        modifier(TourSpotlightReporter(tab: tab, active: active))
+    }
+}
+
+private struct TourSpotlightReporter: ViewModifier {
+    let tab: MainTabView.AppTab
+    let active: Bool
+    @Environment(\.tourSpotlights) private var spotlights
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                guard active, let spotlights, spotlights.frames[tab] != frame else { return }
+                spotlights.frames[tab] = frame
+            }
+            .onDisappear {
+                if active { spotlights?.frames[tab] = nil }
+            }
+    }
+}
+
+/// The tour over the tabs: a scrim with a hole, and the step's card. While a step waits for its tab, the hole is the
+/// tab bar, the only place a tap reaches. Once the tab is open, the hole is the step's spotlight target, the scrim
+/// takes every tap, and the card moves to the top when the target is low on the screen.
+struct GuidedTourOverlay: View {
+    @Binding var index: Int
+    @Binding var selection: MainTabView.AppTab
+    @Binding var haptic: Haptic?
+    let spotlights: TourSpotlights
+    let finish: () -> Void
+
+    @Environment(\.motionReduced) private var motionReduced
+    @State private var pulse = false
+
+    private var step: GuidedTour.Step { GuidedTour.steps[index] }
+    private var waiting: Bool { GuidedTour.waitsForTap(step: index, showing: selection) }
+
+    var body: some View {
+        GeometryReader { proxy in
+            // Full screen, safe areas included: the scrim and the frames share one coordinate space.
+            let size = proxy.size
+            let origin = proxy.frame(in: .global).origin
+            let insets = Self.windowInsets
+            // The floating tab bar and what lies below it.
+            let tabBar = CGRect(
+                x: 8, y: size.height - insets.bottom - 70, width: size.width - 16, height: insets.bottom + 70)
+            let hole: CGRect? = waiting ? tabBar : target(in: size, origin: origin)
+            let cardOnTop = !waiting && (hole.map { $0.midY > size.height * 0.5 } ?? false)
+
+            ZStack(alignment: cardOnTop ? .top : .bottom) {
+                scrim(hole: hole, size: size)
+                if let hole {
+                    RoundedRectangle(cornerRadius: waiting ? 32 : 18)
+                        .stroke(.white.opacity(0.9), lineWidth: 2)
+                        .frame(width: hole.width, height: hole.height)
+                        .scaleEffect(pulse && !motionReduced ? 1.02 : 1)
+                        .position(x: hole.midX, y: hole.midY)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                GuidedTourCard(index: $index, haptic: $haptic, waiting: waiting, back: back, finish: finish)
+                    .padding(.horizontal, 16)
+                    .padding(cardOnTop ? .top : .bottom, cardOnTop ? insets.top + 8 : insets.bottom + 76)
+            }
+            .frame(width: size.width, height: size.height)
+        }
+        .ignoresSafeArea()
+        .onChange(of: selection) { _, tab in
+            // The tap the step waited for.
+            if tab == step.tab { haptic = Haptic(.tick) }
+        }
+        .onAppear {
+            guard !motionReduced else { return }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
+        }
+        .animation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.35), value: waiting)
+        .animation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.35), value: index)
+    }
+
+    /// The spotlight target in this view's coordinates, padded, or nil when it is not on screen.
+    private func target(in size: CGSize, origin: CGPoint) -> CGRect? {
+        guard step.spotlit, let frame = spotlights.frames[step.tab] else { return nil }
+        let local = frame.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: -8, dy: -8)
+        let visible = local.intersection(CGRect(origin: .zero, size: size))
+        return visible.isNull || visible.height < 24 ? nil : visible
+    }
+
+    /// Dims all but `hole`. Taps reach the app only through the hole, and only while the step waits for its tab.
+    private func scrim(hole: CGRect?, size: CGSize) -> some View {
+        var path = Path(CGRect(origin: .zero, size: size).insetBy(dx: -200, dy: -200))
+        if let hole { path.addRoundedRect(in: hole, cornerSize: CGSize(width: 18, height: 18)) }
+        var catcher = Path(CGRect(origin: .zero, size: size).insetBy(dx: -200, dy: -200))
+        if waiting, let hole { catcher.addRect(hole) }
+        return path
+            .fill(.black.opacity(0.45), style: FillStyle(eoFill: true))
+            .contentShape(catcher, eoFill: true)
+            .accessibilityHidden(true)
+    }
+
+    /// The window's safe area: the overlay ignores it, so its own proxy reads zero.
+    private static var windowInsets: UIEdgeInsets {
+        let scene = UIApplication.shared.connectedScenes.first { $0 is UIWindowScene } as? UIWindowScene
+        return scene?.keyWindow?.safeAreaInsets ?? .zero
+    }
+
+    private func back() {
+        let previous = index - 1
+        guard previous >= 0 else { return }
+        haptic = Haptic(.tick)
+        index = previous
+        selection = GuidedTour.steps[previous].tab
+    }
 }
 
 /// The tour's card for one step: the tab's symbol, its name, one or two sentences, step dots, and Skip, Back and
-/// Next (Done on the last step). Swiping the card left or right also moves through the steps.
+/// Next (Done on the last step). While the step waits for its tab, the card asks for that tap instead of Next.
 struct GuidedTourCard: View {
     @Binding var index: Int
     /// Played by the host, which stays on screen when the card goes.
     @Binding var haptic: Haptic?
+    let waiting: Bool
+    let back: () -> Void
     let finish: () -> Void
 
     @Environment(\.motionReduced) private var motionReduced
@@ -88,18 +225,18 @@ struct GuidedTourCard: View {
                 }
                 .font(.body.weight(.semibold))
                 .frame(minHeight: 44)
-                .opacity(isLast ? 0 : 1)
-                .disabled(isLast)
+                .opacity(isLast && !waiting ? 0 : 1)
+                .disabled(isLast && !waiting)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(step.title)
                     .font(.title3.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
-                Text(step.body)
+                Text(waiting ? "Tap \(step.title) in the tab bar below." : step.body)
                     .fontDesign(.serif)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .id(index)
+            .id("\(index)-\(waiting)")
             .transition(motionReduced ? AnyTransition.opacity : AnyTransition.asymmetric(
                 insertion: AnyTransition.move(edge: .trailing).combined(with: .opacity),
                 removal: AnyTransition.move(edge: .leading).combined(with: .opacity)))
@@ -107,25 +244,26 @@ struct GuidedTourCard: View {
                 dots
                 Spacer()
                 if index > 0 {
-                    Button("Back") { go(to: index - 1) }
+                    Button("Back", action: back)
                         .buttonStyle(.secondaryCapsule)
                         .fixedSize()
                 }
-                Button(isLast ? "Done" : "Next") { advance() }
-                    .buttonStyle(.primaryCapsule)
-                    .fixedSize()
+                if !waiting {
+                    Button(isLast ? "Done" : "Next") { advance() }
+                        .buttonStyle(.primaryCapsule)
+                        .fixedSize()
+                }
             }
         }
         .padding(20)
         .clipped()
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
-        .contentShape(.rect)
-        .gesture(
-            DragGesture(minimumDistance: 30).onEnded { drag in
-                if drag.translation.width < -50 { advance() }
-                if drag.translation.width > 50, index > 0 { go(to: index - 1) }
-            }
-        )
+        .background {
+            // Glass on the background, not the content: glass would make the black Next capsule grey. The fill keeps
+            // the text at 4.5:1 over any screen.
+            RoundedRectangle(cornerRadius: 28)
+                .fill(Color(uiColor: .systemBackground).opacity(0.85))
+                .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
     }
@@ -144,15 +282,11 @@ struct GuidedTourCard: View {
 
     private func advance() {
         if let next = GuidedTour.next(after: index) {
-            go(to: next)
+            haptic = Haptic(.tick)
+            index = next
         } else {
             haptic = Haptic(.done)
             finish()
         }
-    }
-
-    private func go(to newIndex: Int) {
-        haptic = Haptic(.tick)
-        withAnimation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.35)) { index = newIndex }
     }
 }

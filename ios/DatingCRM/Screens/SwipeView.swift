@@ -28,7 +28,7 @@ struct SwipeView: View {
     var body: some View {
         Group {
             if swiping == .off {
-                off
+                off.tourSpotlight(.swipe)
             } else if layout == .list {
                 list
             } else {
