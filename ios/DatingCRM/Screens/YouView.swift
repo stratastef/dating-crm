@@ -16,6 +16,7 @@ struct YouView: View {
     /// The Haptics switch (`HapticsSetting`): kept on this phone only.
     @AppStorage(HapticsSetting.key) private var haptics = true
     @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
+    @State private var replaysIntro = false
 
     // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`).
     @State private var opened = ProcessInfo.processInfo.environment["DCRM_OPEN"]
@@ -59,8 +60,8 @@ struct YouView: View {
                 Text("Settings").foregroundStyle(Color.primary)
             }
             Section {
-                // `MainTabView` shows the tour again, from Today.
-                Button("Replay the tour") { tourSeen = false }
+                // The welcome carousel, then `MainTabView` shows the tour again, from Today.
+                Button("Replay the tour") { replaysIntro = true }
             } header: {
                 Text("Help").foregroundStyle(Color.primary)
             }
@@ -79,6 +80,10 @@ struct YouView: View {
             }
         }
         .navigationTitle("You")
+        .fullScreenCover(isPresented: $replaysIntro, onDismiss: { tourSeen = false }) {
+            WelcomeCarousel { replaysIntro = false }
+                .modifier(MotionReducedReader())
+        }
         .task {
             dashboard = try? await client.dashboard()
             dashboardFailed = dashboard == nil

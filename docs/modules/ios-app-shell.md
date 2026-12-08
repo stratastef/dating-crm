@@ -126,6 +126,13 @@ Besides the Debug sign-in (`DCRM_SERVER`, `DCRM_TOKEN`) and `DCRM_TAB`, `DCRM_OP
 - Not verified on screen: typing, autosave, the save error under a field and Edit on Voice and Preferences (screenshots only, no taps).
 - Error text is still system red, under 4.5:1 on white, outside `ErrorRow`.
 
+## Welcome carousel
+
+`WelcomeCarousel` (`Components/WelcomeCarousel.swift`) opens onboarding: four full-screen pages on the brand glow (a `MeshGradient` in Today's palette), each one idea with a small drawing of the real screen: the hour mark ("Fewer, better dates."), a Review draft ("You send, or it does."), the Pipeline's groups ("Every match, in order."), and the autonomy levels ("You set how much it does alone.", which says it can be changed any time). Swipe or Continue moves on, Start ends it, Skip ends it early. Haptics: tap on each page, press on Start, tap on Skip.
+
+- **New account:** `DatingCRMApp` shows it after the welcome and before `SetupView`, once per run of the app (`introDone`). `DCRM_SETUP` skips it.
+- **Replay:** You > Help > Replay the tour shows it as a full-screen cover, then the guided tour.
+
 ## Guided tour
 
 `MainTabView` shows the guided tour once on each phone, the first time the tabs appear after sign-in (after setup, for a new account), once whatever covers the app at launch or sign-in has closed: `DatingCRMApp` sets `\.tourHeld` while the splash shows. `GuidedTourOverlay` (`Components/GuidedTour.swift`) lays a 60% black scrim over the app with one cutout, and a bubble on clear Liquid Glass beside the cutout, with a glass pointer aimed at it (spotlight coach marks, mockup A in the project's tour-mockups). Six steps (`GuidedTour.steps`): a welcome at the bottom of the screen, then Today, Review, Pipeline, Swipe and You.
