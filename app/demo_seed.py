@@ -539,8 +539,8 @@ def seed(db: Connection, user_id: int, now: datetime | None = None) -> None:
     db.execute(
         text(
             "INSERT INTO autonomy_settings (user_id, job, level)"
-            " SELECT :user_id, job, 'copilot' FROM unnest(ARRAY['chat', 'profile', 'swipe']) AS job"
-            " WHERE NOT EXISTS (SELECT 1 FROM autonomy_settings WHERE user_id = :user_id)"
+            " SELECT :user_id, j.name, 'copilot' FROM unnest(ARRAY['chat', 'profile', 'swipe']) AS j(name)"
+            " WHERE NOT EXISTS (SELECT 1 FROM autonomy_settings a WHERE a.user_id = :user_id AND a.job = j.name)"
         ),
         where,
     )

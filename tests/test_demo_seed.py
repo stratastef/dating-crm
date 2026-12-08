@@ -45,3 +45,16 @@ def test_demo_seed_swipes_refills_the_swipe_tab_and_keeps_the_cards(app, client)
 
     assert len(client.get("/swipes").json()) == len(demo_seed.CANDIDATES)
     assert len(client.get("/cards").json()) == len(demo_seed.CARDS)
+
+
+def test_demo_seed_turns_on_swipe_copilot_without_changing_a_chosen_level(app, client):
+    user_id = _user_id(app, "user@example.com")
+    client.put("/autonomy/chat", json={"level": "off"})
+    with app.state.engine.begin() as connection:
+        demo_seed.seed(connection, user_id)
+        levels = dict(
+            connection.execute(
+                text("SELECT job, level FROM autonomy_settings WHERE user_id = :id"), {"id": user_id}
+            ).all()
+        )
+    assert levels == {"chat": "off", "profile": "copilot", "swipe": "copilot"}
