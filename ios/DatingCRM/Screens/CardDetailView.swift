@@ -79,6 +79,17 @@ struct CardDetailView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(card.name)'s profile")
             }
+            if DatingAppLink.supports(card.app) {
+                ToolbarItem(placement: .primaryAction) {
+                    // Opens the match in the dating app: its chat where the app takes a link to it, else the app.
+                    Button {
+                        Task { await DatingAppLink.open(app: card.app, externalID: card.externalId) }
+                    } label: {
+                        Label("Open in \(card.app.capitalized)", systemImage: "arrow.up.right")
+                            .labelStyle(.titleAndIcon)
+                    }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button(tab == .chat ? "Details" : "Chat", systemImage: tab == .chat ? "info.circle" : "bubble.left") {
                     tab = tab == .chat ? .details : .chat

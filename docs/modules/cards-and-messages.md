@@ -41,6 +41,8 @@ A card is one match. Routes are in `app/cards.py`; tables are `cards` and `messa
 
 `CardDetailView(client:card:onSaved:)` (`Screens/CardDetailView.swift`) is one card, opened from Today, Review, the Pipeline and a push. It loads the card (`GET /cards/{id}`) and its messages on appear, keeping Details edits not yet saved. `onSaved` runs after anything that can move the card in a list.
 
+On a Tinder, Hinge or Bumble card, the toolbar's "Open in Tinder" button with a diagonal arrow (`DatingAppLink`, `DatingAppLink.swift`) opens the dating app. It tries, in order: a chat link (Tinder only, `https://tinder.com/deeplink/messages/{external_id}`, a guess: no app documents a link into one chat), the app's home through a universal link that only an installed app may take, the app's custom scheme, and last the app's App Store page. Hinge's `external_id` is a Sendbird channel URL, which no Hinge link takes, so a Hinge card opens Hinge's home.
+
 - **Navigation bar**: the match's face (`Avatar`, 30 pt) over "Ada ›" in the middle, which opens their full profile (`MatchProfileView`, below). The info button switches to Details, and from Details a bubble button switches back to Chat. The card opens on Chat when `Stage.chatsInApp` (Matched, Chatting), else on Details.
 - **Intro** (top of Chat): the face at 64 pt, "Ada, 29" (age from `profile`), "Chatting on Tinder, matched 3d ago" (`Card.createdAt`) and View profile.
 - **Header** (top of Details): `FacePhoto` 340 pt high with the name and the same caption on a glass plate, the plate's fill as on Review's.
