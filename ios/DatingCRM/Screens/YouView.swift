@@ -16,9 +16,9 @@ struct YouView: View {
     /// The Haptics switch (`HapticsSetting`): kept on this phone only.
     @AppStorage(HapticsSetting.key) private var haptics = true
     @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
-    @State private var replaysIntro = false
     /// The first row's id, to scroll back to.
     private static let top = "top"
+    @State private var replayingOnboarding = false
 
     // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`).
     @State private var opened = ProcessInfo.processInfo.environment["DCRM_OPEN"]
@@ -64,8 +64,13 @@ struct YouView: View {
                     Text("Settings").foregroundStyle(Color.primary)
                 }
                 Section {
-                    // The welcome carousel, then `MainTabView` shows the tour again, from Today.
-                    Button("Replay the tour") { replaysIntro = true }
+                    // `MainTabView` shows the tour again, from Today. Back to the top first, so the tour's last step finds
+                    // the Autopilot row on screen.
+                    Button("Replay the tour") {
+                        scroller.scrollTo(Self.top, anchor: .top)
+                        tourSeen = false
+                    }
+                    Button("Replay onboarding") { replayingOnboarding = true }
                 } header: {
                     Text("Help").foregroundStyle(Color.primary)
                 }
@@ -84,14 +89,9 @@ struct YouView: View {
                 }
             }
             .navigationTitle("You")
-            .fullScreenCover(isPresented: $replaysIntro, onDismiss: {
-                // Back to the top, so the tour's last step finds the Autopilot row on screen.
-                scroller.scrollTo(Self.top, anchor: .top)
-                tourSeen = false
-            }) {
-                WelcomeCarousel { replaysIntro = false }
-                    .modifier(MotionReducedReader())
-            }
+        }
+        .fullScreenCover(isPresented: $replayingOnboarding) {
+            ReplayOnboarding(client: client) { replayingOnboarding = false }
         }
         .task {
             dashboard = try? await client.dashboard()
@@ -127,5 +127,38 @@ struct YouView: View {
 
     private var swipeLayout: some View {
         List { SwipeLayoutSection(client: client) }.navigationTitle("Swipe layout")
+    }
+}
+
+/// Onboarding again from the start, for an account that already finished it, in a new account's order: the welcome,
+/// the welcome carousel, then every setup page with the answers already saved filled in. Nothing is reset; leaving
+/// early keeps what was already set.
+struct ReplayOnboarding: View {
+    let client: APIClient
+    let finish: () -> Void
+    @State private var welcome = true
+    @State private var intro = true
+
+    var body: some View {
+        ZStack {
+            if intro {
+                WelcomeCarousel { withAnimation(.easeInOut(duration: 0.35)) { intro = false } }
+                    .transition(.opacity)
+            } else {
+                SetupView(client: client, firstRun: true, finish: finish)
+                    .transition(.opacity)
+            }
+        }
+        // Goodhour's first line waits for the welcome to go before it types.
+        .environment(\.tourHeld, welcome)
+        .overlay {
+            if welcome {
+                Welcome(newAccount: true) {
+                    withAnimation(.easeInOut(duration: 0.3)) { welcome = false }
+                }
+                .transition(.opacity)
+            }
+        }
+        .modifier(MotionReducedReader())
     }
 }

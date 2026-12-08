@@ -1,130 +1,733 @@
+import AuthenticationServices
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Setup (ADR 0001): the steps not done yet, in order, each one the screen that holds it under You. Every screen
-/// saves as the user goes, so Next works whether the step was done or skipped. Right after a new account's first
-/// sign-in all five steps are left; Today's "Finish setup" opens the rest.
+/// Setup (ADR 0001, docs/modules/setup.md): one page per question, sliding under a fixed hour ring that draws as the
+/// user goes. Each page opens with a short line from Goodhour that types out, then the question; the answers and
+/// Continue share one glass panel at the bottom. Every choice saves at once, so Skip, Back and Finish later lose
+/// nothing. Right after a new account's first sign-in every page shows; Today's Finish setup opens only what is left,
+/// or the one step tapped.
 struct SetupView: View {
     let client: APIClient
+    /// Whether this is the new account's first run, straight after sign-in.
+    var firstRun = false
+    /// Opens on this page (a row tapped on Today's Finish setup card).
+    var start: SetupPage?
     let finish: () -> Void
 
-    @State private var steps: [SetupStep.Step]?
+    @State private var model: SetupModel
+    @State private var pages: [SetupPage]?
     @State private var index = 0
-    @State private var error: String?
-    /// The last step's autonomy levels, nil until loaded.
-    @State private var autonomy: [String: AutonomyLevel]?
-    @State private var autonomyError: String?
-    @State private var autonomyPicks = 0
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var forward = true
+    @State private var loadError: String?
+    @Environment(\.motionReduced) private var motionReducedAbove
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// `MotionReducedReader` sits on this view's own body, so read Reduce Motion here as well: the first run is shown
+    /// outside the tabs, which set it for the rest of the app.
+    private var motionReduced: Bool { motionReducedAbove || reduceMotion }
+
+    init(client: APIClient, firstRun: Bool = false, start: SetupPage? = nil, finish: @escaping () -> Void) {
+        self.client = client
+        self.firstRun = firstRun
+        self.start = start
+        self.finish = finish
+        _model = State(initialValue: SetupModel(client: client))
+    }
+
+    private var page: SetupPage? { pages.flatMap { $0.indices.contains(index) ? $0[index] : nil } }
+    /// Pages with a question: every page but `done`.
+    private var questionCount: Int { (pages?.count ?? 1) - 1 }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let steps, steps.indices.contains(index) {
-                    page(steps[index])
-                        .id(index)  // a new screen per step: the one left saves as it disappears
-                        .safeAreaBar(edge: .bottom) { bar(steps.count) }
-                } else if let error {
-                    List { ErrorRow(text: error, retry: load) }
-                } else {
-                    ProgressView()
+        ZStack {
+            Color(uiColor: .systemBackground).ignoresSafeArea()
+            SetupGlow()
+            if let page {
+                VStack(spacing: 0) {
+                    topBar(page)
+                    hero(page)
+                    // The page's own part slides; the bar and the ring above stay put.
+                    ZStack(alignment: .bottom) {
+                        SetupPageView(model: model, page: page, greets: firstRun && index == 0) {
+                            next()
+                        } finishLater: {
+                            SetupHaptics.proceed()
+                            finish()
+                        }
+                        .id(page)
+                        .transition(slide)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .bottom)
                 }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Skip setup", action: finish) }
+                .padding(.horizontal, 10)
+            } else if let loadError {
+                VStack(spacing: 16) {
+                    Text(loadError).multilineTextAlignment(.center).foregroundStyle(.secondaryText)
+                    Button("Try again") { Task { await load() } }.buttonStyle(.secondaryCapsule).frame(maxWidth: 200)
+                    Button("Finish later", action: finish).foregroundStyle(.secondaryText)
+                }
+                .padding(32)
+            } else {
+                ProgressView()
             }
         }
-        // `MainTabView`'s root look, which setup is shown outside of.
+        // The app's root look, which setup is shown outside of.
         .tint(.primary)
-        .listStyle(.plain)
         .modifier(MotionReducedReader())
         .task { await load() }
     }
 
-    @ViewBuilder
-    private func page(_ step: SetupStep.Step) -> some View {
-        switch step {
-        case .datingApps: ConnectedAppsView(client: client)
-        case .calendar: CalendarView(client: client)
-        case .voice: VoiceView(client: client)
-        case .preferences: PreferencesView(client: client)
-        case .swipeLayoutAndAutonomy:
-            List {
-                SwipeLayoutSection(client: client)
-                if let autonomyError {
-                    ErrorRow(text: autonomyError) { await loadAutonomy() }
-                }
-                if let autonomy {
-                    AutonomySections(levels: autonomy) { job, level in
-                        autonomyPicks += 1
-                        Task { await saveAutonomy(job, level) }
-                    }
-                }
+    private var slide: AnyTransition {
+        motionReduced
+            ? .opacity
+            : .asymmetric(
+                insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
+                removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity))
+    }
+
+    private func topBar(_ page: SetupPage) -> some View {
+        HStack {
+            Button {
+                SetupHaptics.choice()
+                go(to: index - 1)
+            } label: {
+                Image(systemName: "chevron.left").font(.title3.weight(.semibold)).frame(width: 44, height: 44)
             }
-            .haptic(.tick, trigger: autonomyPicks)
-            .navigationTitle("Swipe and autonomy")
-            .task { await loadAutonomy() }
-        }
-    }
-
-    /// Where the user is, that skipping is fine, and Next.
-    private func bar(_ count: Int) -> some View {
-        VStack(spacing: 10) {
-            // At accessibility sizes the whole sentence would cover half the step.
-            Text("Step \(index + 1) of \(count)" + (typeSize.isAccessibilitySize ? "" : ". Skip it if you like: it stays under You."))
-                .font(.subheadline)
-                .fontDesign(.serif)
+            .opacity(index > 0 && page != .done ? 1 : 0)
+            .disabled(index == 0 || page == .done)
+            .accessibilityLabel("Back")
+            Spacer()
+            if page != .done {
+                Button("Skip") {
+                    SetupHaptics.proceed()
+                    go(to: index + 1)
+                }
                 .foregroundStyle(.secondaryText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button(index + 1 < count ? "Next" : "Done") { Task { await next() } }
-                .buttonStyle(.primaryCapsule)
+                .frame(minHeight: 44)
+                .accessibilityHint("Skips this step. It stays under You.")
+            }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 6)
     }
 
-    private func next() async {
-        if steps?[index] == .swipeLayoutAndAutonomy, let autonomy {
-            // Keeping the levels as shown is a choice too: store them, so the step counts as done.
-            for (job, level) in autonomy { _ = try? await client.setAutonomy(job: job, level: level) }
+    /// The hour ring with "2 of 6" under it. The ring draws a segment per page passed, and closes on `done`.
+    private func hero(_ page: SetupPage) -> some View {
+        let progress = page == .done ? 1 : Double(index) / Double(max(questionCount, 1))
+        return VStack(spacing: 8) {
+            ProgressMark(progress: progress)
+                .frame(width: page == .done ? 84 : 58, height: page == .done ? 84 : 58)
+            if page != .done {
+                Text("\(index + 1) of \(questionCount)")
+                    .font(.footnote.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondaryText)
+                    .contentTransition(.numericText(value: Double(index)))
+            }
         }
-        if index + 1 < steps?.count ?? 0 { index += 1 } else { finish() }
+        .padding(.top, 8)
+        .animation(motionReduced ? nil : .easeInOut(duration: 0.6), value: index)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(page == .done ? "Setup done" : "Step \(index + 1) of \(questionCount)")
+    }
+
+    private func next() {
+        guard let page else { return }
+        if page == .done {
+            finish()
+            return
+        }
+        Task {
+            // Keeping what is shown is a choice too, so these steps count as done.
+            if page == .autonomy { await model.saveAutonomy() }
+            if page == .swipeLayout, model.swipeLayout == nil { await model.chooseLayout(model.shownLayout) }
+        }
+        go(to: index + 1)
+    }
+
+    private func go(to target: Int) {
+        guard let pages, pages.indices.contains(target) else { return }
+        forward = target > index
+        model.error = nil
+        withAnimation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.12)) {
+            index = target
+        }
+        if pages[target] == .done {
+            Task { await model.refreshSteps() }
+        }
     }
 
     private func load() async {
         do {
-            let left = try await client.setup().filter { !$0.done }.map(\.step)
-            if left.isEmpty {  // done meanwhile, on another device
+            try await model.load()
+            var start = start
+            #if DEBUG
+            // `DCRM_SETUP=voice` opens setup on that step's page, for scripted simulator checks (see `Session.init`).
+            if let step = ProcessInfo.processInfo.environment["DCRM_SETUP"].flatMap(SetupStep.Step.init(rawValue:)) {
+                start = SetupPage.allCases.first { $0.step == step }
+            }
+            #endif
+            let pages = SetupPage.pages(
+                steps: model.steps, firstRun: firstRun, pastChatsAvailable: model.pastChatsAvailable,
+                hasPastChats: !model.pastChats.isEmpty, start: start)
+            if pages == [.done] {  // done meanwhile, on another device
                 finish()
                 return
             }
-            #if DEBUG
-            // `DCRM_SETUP=voice` opens setup on that step, for scripted simulator checks (see `Session.init`).
-            let start = ProcessInfo.processInfo.environment["DCRM_SETUP"].flatMap(SetupStep.Step.init(rawValue:))
-            index = start.flatMap(left.firstIndex(of:)) ?? 0
-            #endif
-            steps = left
-            error = nil
+            self.pages = pages
+            loadError = nil
         } catch {
-            self.error = "Setup did not load. Check your connection, then tap to try again."
+            loadError = "Setup did not load. Check your connection, then try again."
+        }
+    }
+}
+
+/// One page below the ring: Goodhour's line and the question, typing out, then the glass panel with the answers,
+/// Continue and Finish later.
+private struct SetupPageView: View {
+    @Bindable var model: SetupModel
+    let page: SetupPage
+    /// The very first page of a new account: Goodhour introduces itself.
+    let greets: Bool
+    let next: () -> Void
+    let finishLater: () -> Void
+
+    @State private var lineTyped = false
+    @Environment(\.motionReduced) private var motionReduced
+    /// True while the splash or the welcome covers the app: Goodhour's first line waits for it to go.
+    @Environment(\.tourHeld) private var held
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 6) {
+                Label {
+                    Text("Goodhour")
+                } icon: {
+                    HourMark().frame(width: 14, height: 14)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondaryText)
+                .accessibilityHidden(true)
+                TypedText(text: line, start: !held) { lineTyped = true }
+                    .font(.callout)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
+                    .background(Color(uiColor: .secondarySystemFill), in: UnevenRoundedRectangle(
+                        topLeadingRadius: 6, bottomLeadingRadius: 19, bottomTrailingRadius: 19, topTrailingRadius: 19))
+                    .frame(maxWidth: 300, alignment: .leading)
+            }
+            if let question {
+                TypedText(text: question, start: lineTyped)
+                    .font(.system(.title2, design: .serif, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 2)
+            }
+            panel
+                .opacity(lineTyped || motionReduced ? 1 : 0)
+                .offset(y: lineTyped || motionReduced ? 0 : 24)
+                .animation(.spring(duration: 0.45, bounce: 0.15), value: lineTyped)
+        }
+        .padding(.bottom, 4)
+    }
+
+    /// Goodhour's line, in its voice: short, warm, exact.
+    private var line: String {
+        switch page {
+        case .preferences:
+            greets
+                ? "Hi. I write drafts in your voice, as much or as little as you want. A few quick questions first."
+                : "Welcome back. Just a few things left."
+        case .pastChats:
+            "Show me how you text: a few chats that went well, and a few that didn't."
+        case .voice:
+            "A few questions about how you text. Short answers are fine."
+        case .autonomy:
+            model.pastChats.contains { $0.outcome == .date || $0.outcome == .number }
+                ? "Thanks. I'll learn most from the chats that led somewhere."
+                : "Now, how much should I do without asking?"
+        case .swipeLayout:
+            "Two ways to go through profiles. Pick the one that feels easier."
+        case .datingApps:
+            "Connect your dating app so I can sync your matches and send from here."
+        case .calendar:
+            "Last one. With your calendar, every time I offer a match is held, so two dates never share an evening."
+        case .done:
+            "That's everything for now. Here's where you are."
         }
     }
 
-    private func loadAutonomy() async {
-        do {
-            autonomy = try await client.autonomy()
-            autonomyError = nil
-        } catch {
-            autonomyError = "Your autonomy levels did not load. Tap to try again."
+    private var question: String? {
+        switch page {
+        case .preferences: "What are you looking for?"
+        case .pastChats: nil
+        case .voice: "In your own words"
+        case .autonomy: "How much should I do on my own?"
+        case .swipeLayout: "How do you want to swipe?"
+        case .datingApps: "Connect your dating apps"
+        case .calendar: "Connect Google Calendar?"
+        case .done: "You're set"
         }
     }
 
-    /// A level that failed to save keeps its old choice on screen.
-    private func saveAutonomy(_ job: String, _ level: AutonomyLevel) async {
-        do {
-            autonomy = try await client.setAutonomy(job: job, level: level)
-            autonomyError = nil
-        } catch {
-            autonomyError = "Your autonomy level was not saved. Tap to reload, then choose again."
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content
+            if let error = model.error {
+                Label(error, systemImage: "exclamationmark.circle")
+                    .font(.footnote)
+                    .padding(.top, 8)
+            }
+            Button(page == .done ? "Go to Today" : "Continue") {
+                SetupHaptics.proceed()
+                if page == .done { HourRing.play() }
+                next()
+            }
+            .buttonStyle(.primaryCapsule)
+            .padding(.top, 12)
+            if page != .done {
+                Button("Finish later", action: finishLater)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondaryText)
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .padding(.top, 2)
+                    .accessibilityHint("Saves what you chose and opens Today. The rest waits there.")
+            }
         }
+        .setupPanel()
+    }
+
+    @ViewBuilder private var content: some View {
+        switch page {
+        case .preferences: PreferencesStep(model: model)
+        case .pastChats: PastChatsStep(model: model)
+        case .voice: VoiceStep(model: model)
+        case .autonomy: AutonomyStep(model: model)
+        case .swipeLayout:
+            ForEach(SwipeLayout.allCases) { layout in
+                ChoiceRow(title: layout.title, detail: layout.summary, selected: model.shownLayout == layout) {
+                    Task { await model.chooseLayout(layout) }
+                }
+                if layout != SwipeLayout.allCases.last { Divider() }
+            }
+        case .datingApps: DatingAppsStep(model: model)
+        case .calendar: CalendarStep(model: model)
+        case .done: DoneSummary(model: model)
+        }
+    }
+}
+
+// MARK: - Steps
+
+private struct PreferencesStep: View {
+    @Bindable var model: SetupModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(SetupModel.lookingFor) { choice in
+                ChoiceRow(title: choice.title, detail: choice.detail, selected: model.lookingFor == choice.wish) {
+                    model.chooseLookingFor(choice.wish)
+                }
+                Divider()
+            }
+            TextField("Anything else, in your own words", text: $model.ownWords, axis: .vertical)
+                .lineLimit(1...4)
+                .padding(.vertical, 12)
+                .frame(minHeight: 44)
+        }
+        .autosave(model.preferences, saved: model.savedPreferences ?? model.preferences) { await model.savePreferences($0) }
+    }
+}
+
+private struct VoiceStep: View {
+    @Bindable var model: SetupModel
+
+    var body: some View {
+        if let voice = model.voice {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(voice.questions, id: \.self) { question in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(question).font(.subheadline.weight(.semibold))
+                            GrowingField(
+                                label: question, prompt: "Your answer",
+                                text: Binding(get: { model.answers[question] ?? "" }, set: { model.answers[question] = $0 }))
+                        }
+                    }
+                }
+                .padding(.vertical, 12)
+            }
+            // At large text sizes the panel scrolls inside itself, and the question above stays on screen.
+            .frame(maxHeight: 300)
+            .scrollDismissesKeyboard(.immediately)
+            .autosave(model.answered, saved: model.voice?.answers ?? model.answered) { await model.saveAnswers($0) }
+        } else {
+            Text("Your questions didn't load. Skip this one: it stays under You.")
+                .foregroundStyle(.secondaryText)
+                .padding(.vertical, 12)
+        }
+    }
+}
+
+private struct AutonomyStep: View {
+    @Bindable var model: SetupModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(AutonomySections.jobs, id: \.key) { job in
+                let level = model.autonomy[job.key] ?? .off
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(job.title).font(.subheadline.weight(.semibold))
+                    SegmentedChoice(
+                        options: AutonomyLevel.allCases,
+                        title: { $0 == .fullAutopilot ? "Full" : $0.title },
+                        selection: Binding(get: { level }, set: { model.chooseAutonomy($0, job: job.key) }),
+                        label: job.title)
+                    Text(level.summary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                }
+                .padding(.top, 10)
+            }
+            Text("You can change these any time under You.")
+                .font(.footnote)
+                .foregroundStyle(.secondaryText)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 12)
+        }
+    }
+}
+
+private struct PastChatsStep: View {
+    @Bindable var model: SetupModel
+
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var connecting = false
+    @State private var pasting = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let importing = model.importing {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(importing).foregroundStyle(.secondaryText)
+                }
+                .frame(maxWidth: .infinity, minHeight: 88)
+            } else {
+                HStack(spacing: 8) {
+                    Button {
+                        SetupHaptics.choice()
+                        if let app = model.connectedApp {
+                            Task { await model.importFromApp(app) }
+                        } else {
+                            connecting = true
+                        }
+                    } label: {
+                        SourceTile(symbol: "bubble.left.and.bubble.right", title: "Dating app", detail: "Tinder or Hinge, both sides")
+                    }
+                    PhotosPicker(selection: $picked, maxSelectionCount: 10, matching: .screenshots) {
+                        SourceTile(symbol: "iphone", title: "Screenshots", detail: "iMessage or any app")
+                    }
+                    .simultaneousGesture(TapGesture().onEnded { SetupHaptics.choice() })
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 10)
+                Button("Paste text or a WhatsApp export instead") { pasting = true }
+                    .font(.footnote)
+                    .foregroundStyle(.secondaryText)
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            if let chat = model.unconfirmed {
+                OutcomeCard(chat: chat) { outcome in Task { await model.setOutcome(outcome, for: chat) } }
+                    .transition(.scale(scale: 0.96).combined(with: .opacity))
+            }
+            if model.confirmedCount > 0 {
+                Label(
+                    model.confirmedCount == 1 ? "1 chat confirmed" : "\(model.confirmedCount) chats confirmed",
+                    systemImage: "checkmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondaryText)
+                    .frame(minHeight: 32)
+            }
+        }
+        .animation(.snappy, value: model.pastChats)
+        .onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            picked = []
+            Task {
+                var jpegs: [Data] = []
+                for item in items {
+                    // Re-encoded as JPEG: the library may hold HEIC, which the server does not take.
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.85) {
+                        jpegs.append(jpeg)
+                    }
+                }
+                if !jpegs.isEmpty { await model.importScreenshots(jpegs) }
+            }
+        }
+        .sheet(isPresented: $connecting) {
+            ConnectAppSheet(client: model.client, app: "tinder") {
+                Task {
+                    await model.reloadApps()
+                    if let app = model.connectedApp { await model.importFromApp(app) }
+                }
+            }
+        }
+        .sheet(isPresented: $pasting) {
+            PasteChatSheet { text, myName in Task { await model.importText(text, myName: myName) } }
+        }
+    }
+}
+
+/// A source of past chats: an icon, a name and where it reads from.
+private struct SourceTile: View {
+    let symbol: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Image(systemName: symbol).font(.title3).padding(.bottom, 4)
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(detail).font(.caption).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
+        .padding(12)
+        .background(.white.opacity(0.08), in: .rect(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.1)))
+        .contentShape(.rect)
+    }
+}
+
+/// The newest chat Goodhour labelled: its name, the line the guess rests on, and the four outcomes, the guess
+/// outlined. Tapping the guess confirms it; tapping another changes it. The user's label is what drafts learn from.
+private struct OutcomeCard: View {
+    let chat: PastChat
+    let choose: (PastChat.Outcome) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(chat.name ?? "A chat").font(.subheadline.weight(.semibold))
+                Text([chat.app.map { "from \($0.capitalized)" }, "\(chat.messages) messages"].compactMap(\.self).joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondaryText)
+            }
+            if let evidence = chat.outcomeEvidence {
+                Text("\u{201C}\(evidence)\u{201D}")
+                    .font(.system(.subheadline, design: .serif))
+                    .lineLimit(2)
+                    .padding(.leading, 9)
+                    .overlay(alignment: .leading) { Rectangle().fill(.accent).frame(width: 2) }
+            }
+            // One row of four, or two rows of two at large text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { chips(PastChat.Outcome.allCases) }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) { chips([.date, .number]) }
+                    HStack(spacing: 6) { chips([.fizzled, .unmatched]) }
+                }
+            }
+            Text(chat.outcome == nil ? "How did it end?" : "\u{2726} Goodhour's guess. Tap to confirm.")
+                .font(.caption)
+                .foregroundStyle(.secondaryText)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.06), in: .rect(cornerRadius: 18))
+    }
+}
+
+extension OutcomeCard {
+    fileprivate func chips(_ outcomes: [PastChat.Outcome]) -> some View {
+        ForEach(outcomes) { outcome in
+            let guessed = chat.outcome == outcome
+            Button {
+                SetupHaptics.choice()
+                choose(outcome)
+            } label: {
+                Text(guessed ? "\u{2726}\(outcome.title)" : outcome.title)
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 9)
+                    .frame(minHeight: 34)
+                    .background(guessed ? Color.accentSoft : Color(uiColor: .tertiarySystemFill), in: .capsule)
+                    .overlay { if guessed { Capsule().stroke(.accent, lineWidth: 1.5) } }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(guessed ? "\(outcome.title), Goodhour's guess. Tap to confirm." : outcome.title)
+        }
+    }
+}
+
+/// Paste a chat, or open a WhatsApp export (`.txt`), and say how you appear in it.
+private struct PasteChatSheet: View {
+    let add: (_ text: String, _ myName: String?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var myName = ""
+    @State private var choosingFile = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Paste the chat here", text: $text, axis: .vertical).lineLimit(6...14)
+                    Button("Open a WhatsApp export") { choosingFile = true }
+                } footer: {
+                    Text("In WhatsApp, open the chat, tap its name, then Export Chat, Without Media, and save it to Files.")
+                }
+                Section {
+                    TextField("Your name in the chat", text: $myName)
+                } footer: {
+                    Text("How you appear in the export, so Goodhour knows which messages are yours.")
+                }
+            }
+            .navigationTitle("Add a chat")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        SetupHaptics.proceed()
+                        let name = myName.trimmingCharacters(in: .whitespaces)
+                        add(String(text.prefix(100_000)), name.isEmpty ? nil : name)
+                        dismiss()
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.plainText]) { result in
+                guard case .success(let url) = result else { return }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                if let read = try? String(contentsOf: url, encoding: .utf8) { text = read }
+            }
+        }
+    }
+}
+
+private struct DatingAppsStep: View {
+    @Bindable var model: SetupModel
+    @State private var connecting: ConnectedApp?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(model.apps) { app in
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(app.app.capitalized)
+                        Text(status(app)).font(.footnote).foregroundStyle(.secondaryText)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    switch app.state {
+                    case .connected:
+                        Image(systemName: "checkmark.circle.fill").font(.title3).accessibilityLabel("Connected")
+                    case .notConnected, .broken, .copilotOnly:
+                        Button("Connect") {
+                            SetupHaptics.choice()
+                            connecting = app
+                        }
+                        .buttonStyle(.secondaryCapsule)
+                        .fixedSize()
+                    case .noConnector:
+                        EmptyView()
+                    }
+                }
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                if app != model.apps.last { Divider() }
+            }
+            if model.apps.isEmpty {
+                Text("Your apps didn't load. Skip this one: it stays under You.").foregroundStyle(.secondaryText).padding(.vertical, 12)
+            }
+        }
+        .sheet(item: $connecting) { app in
+            ConnectAppSheet(client: model.client, app: app.app) {
+                Task {
+                    await model.reloadApps()
+                    await model.refreshSteps()
+                }
+            }
+        }
+    }
+
+    private func status(_ app: ConnectedApp) -> String {
+        switch app.state {
+        case .connected: "Connected. Matches sync every 15 minutes."
+        case .broken: "Stopped working. Connect again."
+        case .copilotOnly: "Copilot only: drafts, and you copy."
+        case .notConnected: "Not connected yet."
+        case .noConnector: "Drafts only: you copy each message."
+        }
+    }
+}
+
+private struct CalendarStep: View {
+    @Bindable var model: SetupModel
+    @State private var consentPage = ConsentPage()
+    @State private var connecting = false
+    @State private var refused: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.calendarConnected {
+                Label("Google Calendar is connected.", systemImage: "checkmark.circle.fill").frame(minHeight: 44)
+            } else {
+                if let refused {
+                    Text(refused).font(.footnote).foregroundStyle(.secondaryText)
+                }
+                Button("Connect Google Calendar") { Task { await connect() } }
+                    .buttonStyle(.secondaryCapsule)
+                    .disabled(connecting)
+            }
+        }
+        .padding(.top, 12)
+    }
+
+    private func connect() async {
+        SetupHaptics.choice()
+        connecting = true
+        defer { connecting = false }
+        do {
+            let consent = try await model.client.calendarConsentURL()
+            _ = try await consentPage.open(consent)
+            model.calendarConnected = try await model.client.calendarConnected()
+            refused = model.calendarConnected ? nil : "Google didn't give access. Connect again and choose Allow."
+            await model.refreshSteps()
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            refused = "You closed Google's page before allowing access."
+        } catch let error as APIError where error.status == 503 {
+            refused = "The server isn't set up for Google Calendar yet. Skip this one for now."
+        } catch {
+            refused = "Google's page didn't open. Try again."
+        }
+    }
+}
+
+/// The last page: each step, done or left for Today.
+private struct DoneSummary: View {
+    let model: SetupModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(SetupStep.Step.flowOrder, id: \.self) { step in
+                let done = model.isDone(step)
+                HStack(spacing: 12) {
+                    Image(systemName: done ? "checkmark.circle.fill" : "circle.dashed")
+                        .foregroundStyle(done ? Color.primary : Color.secondaryText)
+                    Text(done ? step.title : "\(step.title): later, from Today")
+                        .foregroundStyle(done ? Color.primary : Color.secondaryText)
+                }
+                .padding(.vertical, 9)
+            }
+        }
+        .padding(.top, 8)
     }
 }

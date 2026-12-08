@@ -92,3 +92,7 @@ Eight system haptics and one custom pattern. Every place in the app uses one of 
 - **Custom pattern:** the hour pattern is the only one that needs Core Haptics. Use one small helper that loads `HourRing.ahap` into a `CHHapticEngine`, restarts the engine after a reset, and does nothing when `CHHapticEngine.capabilitiesForHardware().supportsHaptics` is false.
 - **Settings:** a Haptics switch under You, on by default, kept on the phone. Every haptic goes through `.haptic` or `HourRing.play`, which read it. The iPhone's System Haptics and Vibration switches still win. Check on a device whether the custom pattern honors the system switch.
 - **Testing:** the Simulator plays no haptics. Check the map on a real iPhone. Each row in the table above is one manual check.
+
+## Setup
+
+Setup has its own three feels (`SetupHaptics`, owner's ask on 2026-12-08): a very light impact (intensity 0.3) for each letter of Goodhour's line and the question as they type out, a tick for each choice, and a medium impact on Continue, Skip and Finish later, so moving on feels firmer than choosing. Go to Today on the last page plays the hour. Reduce Motion shows the text at once, with no letter ticks.

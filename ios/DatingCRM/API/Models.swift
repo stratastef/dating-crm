@@ -185,6 +185,19 @@ struct SetupStep: Codable, Equatable {
         case datingApps = "dating_apps"
         case calendar, voice, preferences
         case swipeLayoutAndAutonomy = "swipe_layout_and_autonomy"
+
+        /// The order setup runs them in: about the user first, then the connections.
+        static let flowOrder: [Step] = [.preferences, .voice, .swipeLayoutAndAutonomy, .datingApps, .calendar]
+
+        var title: String {
+            switch self {
+            case .preferences: "What you're looking for"
+            case .voice: "Your voice"
+            case .swipeLayoutAndAutonomy: "How much it does alone"
+            case .datingApps: "Dating apps"
+            case .calendar: "Calendar"
+            }
+        }
     }
 
     var step: Step
@@ -653,4 +666,34 @@ struct Bio: Codable, Equatable {
     var bio = ""
     /// Prompt -> answer, keyed by the prompt's exact text.
     var prompts: [String: String] = [:]
+}
+
+/// A chat the user imported so drafts learn from it (`docs/modules/past-chats.md`). Never a card.
+struct PastChat: Codable, Identifiable, Equatable {
+    enum Outcome: String, Codable, CaseIterable, Identifiable {
+        case date, number, fizzled, unmatched
+
+        var id: Self { self }
+        var title: String { rawValue.capitalized }
+    }
+
+    enum Labeller: String, Codable {
+        case engine, user
+    }
+
+    let id: Int
+    var app: String?
+    var name: String?
+    /// Claude's guess until `outcomeBy` is `user`.
+    var outcome: Outcome?
+    /// The line the guess rests on, as written in the chat.
+    var outcomeEvidence: String?
+    var outcomeBy: Labeller?
+    var persona: String?
+    /// How many messages the chat has.
+    var messages: Int
+    /// The match card it was copied from, for a chat imported from a connected dating app.
+    var cardId: Int?
+
+    var confirmed: Bool { outcomeBy == .user }
 }

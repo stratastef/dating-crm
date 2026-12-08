@@ -8,7 +8,7 @@ The signed-in app is `MainTabView` (`ios/DatingCRM/Screens/MainTabView.swift`): 
 | Review | `QueueView`: the review queue as faces in glass (see "Review queue", On the phone). The tab's badge is the review count from Today's last load. |
 | Pipeline | `PipelineView`: `GET /pipeline` grouped by who acts next (see "Pipeline", On the phone). A tapped push switches to this tab and opens the card. Search (minimized to a toolbar button) filters the loaded cards by name and opens every group; the plus button opens `NewCardSheet` to add a card by hand. |
 | Swipe | `SwipeView`: the Off state, one at a time or the list, as the Swipe layout says (see "Swipe copilot", On the phone) |
-| You | `YouView`: the Dashboard headline (`DashboardHeadline`, links to `DashboardView`), Autopilot (`AutopilotView`), Preferences, Swipe layout (`SwipeLayoutSection`), Connected apps (`ConnectedAppsView`), Calendar (`CalendarView`), Profile (Photos, Bios and prompts, Voice), Settings (Notifications `NotificationsView`, Privacy `PrivacyView`, Activity log `ActivityLogView`, Find and purge `PurgeView`), Help (Replay the tour, see "Guided tour"), Sign out, which asks first. If `POST /sign-out` fails, the phone stays signed in and an `ErrorRow` under Sign out says so (tap to try again) |
+| You | `YouView`: the Dashboard headline (`DashboardHeadline`, links to `DashboardView`), Autopilot (`AutopilotView`), Preferences, Swipe layout (`SwipeLayoutSection`), Connected apps (`ConnectedAppsView`), Calendar (`CalendarView`), Profile (Photos, Bios and prompts, Voice), Settings (Notifications `NotificationsView`, Privacy `PrivacyView`, Activity log `ActivityLogView`, Find and purge `PurgeView`), Help (Replay the tour, see "Guided tour"; Replay onboarding, see "Welcome carousel"), Sign out, which asks first. If `POST /sign-out` fails, the phone stays signed in and an `ErrorRow` under Sign out says so (tap to try again) |
 
 ## Look (ADR 0009, `docs/design/mockups/a3-combined.html`)
 
@@ -29,7 +29,7 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `Ring(left:)` | `Ring.swift` | Time left as a 22 pt accent ring, full at 1, gone at 0. Hidden from VoiceOver: the text beside it says what it counts down to. `Toast.sending` and `PlannedRing` draw it. |
 | `PlannedRing(draft:)` | `PlannedRing.swift` | A planned send's `Ring`, draining from `Draft.createdAt` to `Draft.sendAt`, redrawn every second by `TimelineView`. With motion reduced it stays where it was drawn. `PlannedRing.left(from:to:now:)` is the share left. |
 | `Held(after:) { action }` | `Held.swift` | Runs the action after 5 seconds unless `undo()` comes first; `undo()` is false once it started. Pair it with a toast's Undo for what the server cannot take back (a swipe). |
-| `SwipeLayoutSection(client:)` | `SwipeLayoutSection.swift` | The Swipe layout choice as one list section that loads and saves itself. Under You and in the setup step. |
+| `SwipeLayoutSection(client:)` | `SwipeLayoutSection.swift` | The Swipe layout choice as one list section that loads and saves itself. Under You. |
 | `RelativeTime.since/day/due/around`, `TimeAgoText` | `RelativeTime.swift` | "10m", "4d", "Today", "Sat", "2 days late"; the year only when it is not this year. `around` is a send time: "around 20:15", "tomorrow around 07:05". |
 | `Avatar(name:photo:size:)` | `Avatar.swift` | The photo at 48 pt (`size` for smaller, such as 32 pt in a navigation bar), a shimmering skeleton circle while it loads, or the monogram in New York on the soft accent (no photo, or it failed). Puts the row's separator 14 pt past itself. |
 | `Inset { … }` | `Inset.swift` | A solid surface inside a glass plate or the composer, where grey text and the AI marker stay at 4.5:1. |
@@ -41,7 +41,7 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `FramedPhoto(url:window:placeholder:)`, `FaceFraming` | `FaceFraming.swift` | Face-aware framing: Vision finds the largest face on the phone (cached per URL for the session) and the photo is placed so the face sits centered in the top `window` points, above a plate. When the photo cannot both cover the frame and keep the face there, it covers the width and the window and a blurred copy fills the rest, so glass still sits on the photo. With no face found it is a plain centered fill. Used by `FacePhoto` and Swipe's photos. |
 | `.blurredFace()` (`BlurredFace`) | `BlurredFace.swift` | Blur photos (ADR 0009): put it on a loaded face image, inside its clip. With the setting on, the face is blurred until tapped, and that tap reveals instead of reaching the row. `Avatar`, `FacePhoto` and Swipe's photos use it; a new face (the card header) uses one of those or this. The setting is the server's (`blur_photos`); the app keeps a copy in `@AppStorage(BlurredFace.key)`, which `MainTabView` refreshes on launch and `PrivacyView` on each change. |
 | `AdaptiveStack` | `AdaptiveStack.swift` | Side by side, stacked at accessibility text sizes. For row metadata and button pairs. |
-| `AutonomySections(levels:choose:)` | `AutonomySections.swift` | One list section per job (Chat, Optimize profiles, Swipe) listing the four levels with `AutonomyLevel.summary`. The host loads the levels and saves the choice. Used by `AutopilotView` and the setup step. |
+| `AutonomySections(levels:choose:)` | `AutonomySections.swift` | One list section per job (Chat, Optimize profiles, Swipe) listing the four levels with `AutonomyLevel.summary`. The host loads the levels and saves the choice. Used by `AutopilotView`. |
 | `.autosave(value, saved:) { save }` | `Autosave.swift` | Saves a second after the last change and when the view goes away. Pass `value` as `saved` until loaded. Ignore errors from a cancelled save. |
 | `GrowingField(label:prompt:text:)` | `GrowingField.swift` | A text field that grows, hides the keyboard on return and takes taps on its whole 44 pt row. `label` is read by VoiceOver. |
 | `RatingPicker(title:rating:)` | `RatingPicker.swift` | The date's rating as one list section: 1 to 5 as 44 pt rows, each with its anchor ("Good: I'd like another date"), 4 and 5 marked "Good date", the footer "Good = rated 4 or 5." `rating` is nil until chosen. The rating sheet and the card's Details use it. |
@@ -90,7 +90,7 @@ Both follow `docs/brand/motion-and-haptics.md`.
 | Copy, Dismiss, Clear, Hold, Hand back, Pass, Undo | tap | Review items, `DraftComposer`, `HandoverBanner`, `SwipeView`, the toast's Undo |
 | A send fails as the user sends | fail | Review, `DraftComposer` |
 | A handover fires while the card is open | alert | `CardDetailView`, not on the first load |
-| A rating step, an autonomy level | tick | `RatingPicker`, `AutopilotView`, setup |
+| A rating step, an autonomy level | tick | `RatingPicker`, `AutopilotView`, setup (`SetupHaptics`, see "Setup") |
 | Rate a date 4 or 5 / 1 to 3 | hour / tap | `DateRatingSheet` |
 | A date set: the user picks Date set, or a reload of the open card shows it | hour | `CardDetailView` |
 | A pause on / off, Resume | thud / press | `AutopilotView` (Pause all and each app), `StatusStrip` |
@@ -106,6 +106,8 @@ A screen's own behaviour is in its feature's module doc, under "On the phone": T
 ## Editing screens
 
 `VoiceView` (the voice questionnaire, rendered from the server's `questions`) and `PreferencesView` follow one pattern: load once, keep the server's copy as `saved`, `.autosave` the edited copy, and show `ErrorRow` under each field whose value differs from `saved` after a failed save. Lists dismiss the keyboard on scroll (`.scrollDismissesKeyboard(.immediately)`). Push either one; they set their own title and toolbar.
+
+No screen shows scroll bars: `DatingCRMApp` sets `.scrollIndicators(.hidden)` once at the root, and every scroll view, list, sheet and pushed screen inherits it. New screens need nothing.
 
 ## Card rows
 
@@ -131,7 +133,7 @@ Besides the Debug sign-in (`DCRM_SERVER`, `DCRM_TOKEN`) and `DCRM_TAB`, `DCRM_OP
 `WelcomeCarousel` (`Components/WelcomeCarousel.swift`) opens onboarding: four full-screen pages on the brand glow (a `MeshGradient` in Today's palette), each one idea with a small drawing of the real screen: the hour mark ("Your dating life, in one calm place."), a Review draft ("Replies wait for your Send."), the Pipeline's groups ("Every match, in order."), and the autonomy levels with the Pause switch ("You set how much it does alone.", which says it can be changed any time). Swipe or Continue moves on, Start ends it, Skip ends it early. Haptics: tap on each page, press on Start, tap on Skip.
 
 - **New account:** `DatingCRMApp` shows it after the welcome and before `SetupView`, once per run of the app (`introDone`). `DCRM_SETUP` skips it.
-- **Replay:** You > Help > Replay the tour shows it as a full-screen cover, then scrolls You back to the top (so the tour finds the Autopilot row) and starts the guided tour.
+- **Replay:** You > Help > Replay onboarding (`ReplayOnboarding`) shows the welcome, then the carousel, then setup, in a new account's order. You > Help > Replay the tour scrolls You back to the top (so the tour finds the Autopilot row) and starts only the guided tour.
 
 ## Guided tour
 
