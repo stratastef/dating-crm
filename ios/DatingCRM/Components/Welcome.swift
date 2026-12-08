@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The welcome, over everything for about 2.6 s right after a sign-in (never on a launch that restores the session):
-/// the hour ring draws large, the dot lands and sends out three accent ripples, then the greeting rises. A tap ends it
+/// the hour ring draws at the splash's size, the dot lands and sends out three accent ripples, then the greeting rises. A tap ends it
 /// early. After a sign-in that created the account it plays the hour (`HourRing`) in step with the ring, since the
 /// pattern traces the mark: six taps as the ring draws, a soft full one as the dot lands at 450 ms. A returning
 /// sign-in keeps the done haptic that `DatingCRMApp` plays. With motion reduced the finished mark and greeting fade in
@@ -17,8 +17,8 @@ struct Welcome: View {
     @State private var landed = false
     @State private var words = false
 
-    /// The mark's width, ring edge to ring edge.
-    private static let size: CGFloat = 132
+    /// The mark's width, ring edge to ring edge: the splash's (120 pt on the 512 grid), so the two match.
+    private static let size: CGFloat = 120 * 392 / 512
     static let duration: Duration = .milliseconds(2600)
 
     var title: String { newAccount ? "Welcome to Goodhour" : "Welcome back" }
@@ -26,7 +26,7 @@ struct Welcome: View {
 
     var body: some View {
         let still = motionReduced
-        VStack(spacing: 28) {
+        VStack(spacing: 24) {
             ZStack {
                 if landed && !still {
                     ForEach(0..<3, id: \.self) { index in
@@ -38,9 +38,12 @@ struct Welcome: View {
                 HourMark(ring: still ? 1 : ring, dot: still ? 1 : dot)
                     .frame(width: Self.size, height: Self.size)
             }
+            .frame(width: 120, height: 120)  // the splash's frame around the mark
             VStack(spacing: 8) {
+                // The splash's wordmark size and tracking.
                 Text(title)
-                    .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                    .font(.system(size: 34, weight: .semibold, design: .serif))
+                    .tracking(-0.68)
                 Text(subtitle)
                     .font(.title3)
                     .foregroundStyle(.secondaryText)
@@ -85,7 +88,7 @@ private struct Ripple: View {
     var body: some View {
         Circle()
             .stroke(.accent, lineWidth: 3)
-            .scaleEffect(grown ? 7 : 1)
+            .scaleEffect(grown ? 9 : 1)
             .opacity(grown ? 0 : 0.6)
             .onAppear {
                 withAnimation(.easeOut(duration: 1).delay(delay)) { grown = true }

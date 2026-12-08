@@ -16,21 +16,26 @@ struct TodayView: View {
     @State private var scrolled: CGFloat = 0
     @State private var settingUp = false
     @State private var toast: Toast?
-    /// Each time the app opens: 0 on launch, one more on each return from the background.
-    @State private var opens = 0
-    /// The open the count last rolled up for.
-    @State private var counted = -1
     /// The number shown while the count rolls up from 0; nil the rest of the time.
     @State private var rolling: Int?
-    @State private var background = false
+    /// The count has rolled up in this launch (`CountUp.rolled`), so it shows as it is.
+    @State private var rolled = CountUp.rolled
+    /// When the color field began to swirl in this launch, if it has.
+    @State private var swirled = CountUp.swirled
+    /// This launch's greeting, once Today's first load picked it.
+    @State private var greeting = Greeting.current
     @Environment(\.motionReduced) private var motionReduced
     @Environment(\.todayLoaded) private var todayLoaded
     @Environment(\.splashShowing) private var splashShowing
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if let greeting {
+                    GreetingRow(greeting: greeting)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
                 Counter(review: today?.review ?? ReviewSummary(), shown: shownCount, action: openReview)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -78,18 +83,8 @@ struct TodayView: View {
                 await load()
                 todayLoaded()
             }
-            // Once the splash has gone and Today has its data, on each open; not on a tab switch back to Today.
-            .task(id: CountUpStart(open: opens, ready: today != nil && !splashShowing)) { await countUp() }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background { background = true }
-                if phase == .active && background {
-                    background = false
-                    Task {
-                        await load()
-                        opens += 1
-                    }
-                }
-            }
+            // Once per launch, when the splash has gone and Today has its data; never on a tab switch or a resume.
+            .task(id: today != nil && !splashShowing) { await countUp() }
             // A soft tap for each step up while the count rolls, and none when a reload changes it.
             .haptic(.count, trigger: rolling) { old, new in
                 if let old, let new { new > old } else { false }
@@ -97,19 +92,25 @@ struct TodayView: View {
         }
     }
 
-    /// The count as Today shows it: 0 until it rolls up on this open, then each step, then the live count.
+    /// The count as Today shows it: 0 until it rolls up in this launch, then each step, then the live count.
     private var shownCount: Int {
         let count = today?.review.count ?? 0
         if motionReduced || count == 0 { return count }
-        return rolling ?? (counted == opens ? count : 0)
+        return rolling ?? (rolled ? count : 0)
     }
 
-    /// Rolls the count up from 0, a step at a time, as the color field swells and drifts.
+    /// Rolls the count up from 0, a step at a time, as the color field swells and drifts. Once per launch.
     private func countUp() async {
-        guard let target = today?.review.count, !splashShowing, counted != opens else { return }
-        counted = opens
-        guard !motionReduced, target > 0 else { return }
+        guard let target = today?.review.count, !splashShowing, !CountUp.rolled else { return }
+        CountUp.rolled = true
+        guard !motionReduced, target > 0 else {
+            rolled = true
+            return
+        }
         rolling = 0
+        rolled = true
+        CountUp.swirled = .now
+        swirled = CountUp.swirled
         for value in CountUp.steps(to: target) {
             try? await Task.sleep(for: CountUp.step)
             if Task.isCancelled { break }
@@ -140,7 +141,7 @@ struct TodayView: View {
         return ZStack(alignment: .top) {
             Color(uiColor: .systemBackground)
             if !motionReduced {
-                ColorField(swirl: counted)
+                ColorField(start: swirled)
                     .frame(height: 360)
                     .opacity(count >= 3 ? 1 : count > 0 ? 0.55 : 0)
                     .offset(y: -scrolled)
@@ -181,7 +182,10 @@ struct TodayView: View {
         }
         do {
             let loaded = try await client.today()
-            withAnimation(motionReduced ? .easeInOut : .smooth) { today = loaded }
+            withAnimation(motionReduced ? .easeInOut : .smooth) {
+                today = loaded
+                greeting = Greeting.forLaunch(today: loaded)
+            }
             reviewCount = loaded.review.count
             error = nil
         } catch {
@@ -202,16 +206,15 @@ struct TodayView: View {
     }
 }
 
-/// When Today's count rolls up: on which open, and whether the splash has gone and the data is in.
-private struct CountUpStart: Equatable {
-    let open: Int
-    let ready: Bool
-}
-
-/// Today's count rolling up from 0 as the app opens: one step a beat, each with a soft tap, at most 12 steps.
+/// Today's count rolling up from 0 once per launch: one step a beat, each with a soft tap, at most 12 steps.
 enum CountUp {
     static let step: Duration = .milliseconds(85)
     static let maxSteps = 12
+    /// True once the count has rolled up, or had nothing to roll, in this launch. It lives as long as the process, so
+    /// neither a tab switch nor a resume rolls it again.
+    @MainActor static var rolled = false
+    /// When the color field began to swirl in this launch.
+    @MainActor static var swirled: Date?
 
     /// The numbers shown on the way up to `target`, ending at it: every number up to 12, then 12 even steps.
     static func steps(to target: Int) -> [Int] {
@@ -296,25 +299,27 @@ private struct FinishSetupRow: View {
     }
 }
 
-/// Indigo, amber and pink, fading into the page. Each time `swirl` changes (Today's count rolls up on an open), the
-/// field swells and its middle drifts for 1.8 s, then settles back where it was.
+/// Indigo, amber and pink, fading into the page. For 1.8 s from `start` (Today's count rolling up at launch) the
+/// field swells and its middle drifts, then settles back where it was. Coming back to it later shows it at rest.
 private struct ColorField: View {
-    let swirl: Int
+    let start: Date?
 
-    @State private var started: Date?
+    @State private var moving = false
     private static let duration = 1.8
 
     var body: some View {
-        TimelineView(.animation(paused: started == nil)) { context in
-            let progress = started.map { min(context.date.timeIntervalSince($0) / Self.duration, 1) } ?? 1
+        TimelineView(.animation(paused: !moving)) { context in
+            let progress = start.map { min(max(context.date.timeIntervalSince($0) / Self.duration, 0), 1) } ?? 1
             mesh(wave: sin(progress * .pi))
         }
         .accessibilityHidden(true)
-        .task(id: swirl) {
-            guard swirl >= 0 else { return }
-            started = .now
-            try? await Task.sleep(for: .seconds(Self.duration))
-            started = nil
+        .task(id: start) {
+            guard let start else { return }
+            let left = Self.duration - Date.now.timeIntervalSince(start)
+            guard left > 0 else { return }
+            moving = true
+            try? await Task.sleep(for: .seconds(left))
+            moving = false
         }
     }
 

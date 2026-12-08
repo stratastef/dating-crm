@@ -57,7 +57,7 @@ Eight system haptics and one custom pattern. Every place in the app uses one of 
 | --- | --- | --- |
 | Sign in | Code accepted | done |
 | Welcome | The sign-in created the account | hour, with the welcome animation |
-| Today | The count rolls up from 0 as the app opens, once per open | count, one per step, 12 at most |
+| Today | The count rolls up from 0 once per launch (not on a resume or tab switch) | count, one per step, 12 at most |
 | Sign in | Wrong or expired code | fail |
 | Today | The counter reaches zero because the user cleared the last item | done |
 | Review | Send a draft | press |

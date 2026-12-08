@@ -39,6 +39,8 @@ struct YouView: View {
             Section {
                 NavigationLink("Notifications") { NotificationsView(client: client) }
                 Toggle("Haptics", isOn: $haptics)
+                    // Under the root `.tint(.primary)` an "on" switch is white on white in dark mode.
+                    .tint(.green)
                     .onChange(of: haptics) { _, on in if on { Haptics.play(.press) } }  // so the user feels it is on
                 NavigationLink("Privacy") { PrivacyView(client: client) }
                 NavigationLink("Activity log") { ActivityLogView(client: client) }

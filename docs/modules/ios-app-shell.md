@@ -60,14 +60,14 @@ Type: SF Pro text styles. New York (`.fontDesign(.serif)`) only for explanations
 Both follow `docs/brand/motion-and-haptics.md`.
 
 - **Splash.** `DatingCRMApp` lays `Splash` over the app on a cold launch: its state lives as long as the process, so a resume never shows it. The generated launch screen stays blank. The ring draws, the dot lands, the wordmark rises (New York stands in for Newsreader, which the app does not bundle). It fades out once the dot has landed (920 ms) and Today's first load is over (`\.todayLoaded`), at 1.2 s at the latest, at once when there is no Today to wait for (sign-in, setup). With motion reduced: the finished mark and one 300 ms fade. No haptic.
-- **Welcome.** Right after a sign-in (never a launch that restores the session), `DatingCRMApp` lays `Welcome` over the app for 2.6 s; a tap ends it. The mark draws at 168 pt, the dot lands at 450 ms and sends out three accent ripples, then "Welcome to Goodhour" (a new account, before setup) or "Welcome back" rises. A new account gets the hour, in step with the ring; a returning sign-in gets done. VoiceOver announces the greeting. With motion reduced: the finished mark and greeting, faded in and out; the haptic still plays.
+- **Welcome.** Right after a sign-in (never a launch that restores the session), `DatingCRMApp` lays `Welcome` over the app for 2.6 s; a tap ends it. The mark draws at the splash's size, the dot lands at 450 ms and sends out three accent ripples, then "Welcome to Goodhour" (a new account, before setup) or "Welcome back" rises. A new account gets the hour, in step with the ring; a returning sign-in gets done. VoiceOver announces the greeting. With motion reduced: the finished mark and greeting, faded in and out; the haptic still plays.
 - **Haptics.** `.haptic` on the view that changes, played on the tap, not on the server's answer. Sign-in's done and fail follow the server. Done plays at the app root: sign-in is gone by then. Everything goes through the Haptics switch under You (Settings), which plays a press when turned on; the iPhone's System Haptics and Vibration switches still win. `.haptic` plays through UIKit's feedback generators (`Haptics.play`), not `sensoryFeedback`, which did not play on the owner's iPhone from the tab view and the app root.
 
 | Moment | Haptic | Where |
 | --- | --- | --- |
 | Sign-in code accepted / refused | done / fail | `DatingCRMApp` / `SignInView` |
 | A sign-in that created the account | hour, with the welcome | `Welcome` |
-| Each step of Today's count rolling up as the app opens | count (soft impact, 0.7) | `TodayView` |
+| Each step of Today's count rolling up once per launch | count (soft impact, 0.7) | `TodayView` |
 | The user clears the last item in Review | done | `QueueView` (`ReviewQueue.cleared`; a load that comes back empty does not count) |
 | Send, Send at, Retry, Send now, Take over, Like | press | Review items, `DraftComposer`, `HandoverBanner`, `SwipeView` |
 | Copy, Dismiss, Clear, Hold, Hand back, Pass, Undo | tap | Review items, `DraftComposer`, `HandoverBanner`, `SwipeView`, the toast's Undo |
