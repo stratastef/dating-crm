@@ -80,7 +80,7 @@ struct CardDetailView: View {
             ToolbarItem(placement: .principal) {
                 Button { showProfile(page == .chat) } label: {
                     VStack(spacing: 2) {
-                        Avatar(name: card.name, photo: card.leadPhotoUrl, size: 30)
+                        Avatar(name: card.name, photo: card.leadPhotoUrl, size: 38)
                         Text(card.name)
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
