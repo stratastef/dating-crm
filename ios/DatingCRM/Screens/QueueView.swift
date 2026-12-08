@@ -16,6 +16,9 @@ struct QueueView: View {
     @State private var candidate: Int?
     /// The profile grows out of the tapped item and shrinks back into it.
     @Namespace private var zoom
+    /// Scrolled past the title: the floating pill shows.
+    @State private var scrolled = false
+    private static let top = "top"
 
     init(client: APIClient) {
         self.client = client
@@ -23,66 +26,93 @@ struct QueueView: View {
     }
 
     var body: some View {
-        ScrollView {
-            // Not lazy: a lazy stack sizes its items again after a refresh replaces them, and the scroll view's
-            // content size changing while it springs back left the items parked below the title (Stefan's video).
-            // Review holds a handful of items, so building them all at once costs nothing.
-            VStack(spacing: 14) {
-                if let error = review.error {
-                    ErrorRow(text: error) { await review.load() }
-                }
-                if !review.loaded && review.error == nil {
-                    ForEach(0..<2, id: \.self) { SkeletonPhotoCard().accessibilityHidden($0 > 0) }
-                }
-                if review.loaded && review.items.isEmpty {
-                    ContentUnavailableView("Nothing to review", systemImage: "checkmark.circle")
-                        .fontDesign(.serif)
-                        .tourSpotlight(.review)
-                }
-                ForEach(review.items) { item in
-                    Group {
-                        // Kinds this version does not know are not shown.
-                        if item.kind == "draft" || item.kind == "failed_send", let draft = item.draft {
-                            DraftItem(client: client, review: review, item: item, draft: draft) {
-                                haptic = Haptic(.tap)
-                                review.dismiss(item)
-                                toast = Toast(text: "Dismissed the draft for \(item.cardName)") { review.undo(item) }
-                            } copied: {
-                                toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
-                            } sent: { at in
-                                review.remove(item)
-                                let undo: () -> Void = { Task { await review.undoSend(item) } }
-                                if let at {  // Send at: no Undo wait, so no ring; Undo takes the scheduled send back
-                                    toast = Toast(text: "Goes to \(item.cardName) \(RelativeTime.at(at))", undo: undo)
-                                } else {
-                                    toast = .sending(to: item.cardName, undo: undo)
-                                }
-                            }
-                        } else if item.kind == "copied_draft", let draft = item.draft {
-                            CopiedDraftItem(item: item, draft: draft) {
-                                haptic = Haptic(.tap)
-                                UIPasteboard.general.string = draft.text
-                                toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
-                            } clear: {
-                                haptic = Haptic(.tap)
-                                review.dismiss(item)
-                                toast = Toast(text: "Cleared the draft for \(item.cardName)") { review.undo(item) }
-                            }
-                        } else if item.kind == "handover", let cardID = item.cardID {
-                            HandoverItem(client: client, review: review, item: item, cardID: cardID) {
-                                haptic = Haptic(.tap)
-                                toast = Toast(text: "Copied")
-                            }
-                        } else if let paidItem = item.paidItem {
-                            PaidItemCard(client: client, review: review, item: item, paidItem: paidItem)
-                        }
+        ScrollViewReader { proxy in
+            ScrollView {
+                // Not lazy: a lazy stack sizes its items again after a refresh replaces them, and the scroll view's
+                // content size changing while it springs back left the items parked below the title (Stefan's video).
+                // Review holds a handful of items, so building them all at once costs nothing.
+                VStack(spacing: 14) {
+                    // The title scrolls away with the list; the pill takes over once it has gone.
+                    Text("Review")
+                        .font(.largeTitle.bold())
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 4)
+                        .accessibilityAddTraits(.isHeader)
+                        .id(Self.top)
+                    if let error = review.error {
+                        ErrorRow(text: error) { await review.load() }
                     }
-                    // The guided tour spotlights the first item.
-                    .tourSpotlight(.review, active: item.id == review.items.first?.id)
+                    if !review.loaded && review.error == nil {
+                        ForEach(0..<2, id: \.self) { SkeletonPhotoCard().accessibilityHidden($0 > 0) }
+                    }
+                    if review.loaded && review.items.isEmpty {
+                        ContentUnavailableView("Nothing to review", systemImage: "checkmark.circle")
+                            .fontDesign(.serif)
+                            .tourSpotlight(.review)
+                    }
+                    ForEach(review.items) { item in
+                        Group {
+                            // Kinds this version does not know are not shown.
+                            if item.kind == "draft" || item.kind == "failed_send", let draft = item.draft {
+                                DraftItem(client: client, review: review, item: item, draft: draft) {
+                                    haptic = Haptic(.tap)
+                                    review.dismiss(item)
+                                    toast = Toast(text: "Dismissed the draft for \(item.cardName)") { review.undo(item) }
+                                } copied: {
+                                    toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
+                                } sent: { at in
+                                    review.remove(item)
+                                    let undo: () -> Void = { Task { await review.undoSend(item) } }
+                                    if let at {  // Send at: no Undo wait, so no ring; Undo takes the scheduled send back
+                                        toast = Toast(text: "Goes to \(item.cardName) \(RelativeTime.at(at))", undo: undo)
+                                    } else {
+                                        toast = .sending(to: item.cardName, undo: undo)
+                                    }
+                                }
+                            } else if item.kind == "copied_draft", let draft = item.draft {
+                                CopiedDraftItem(item: item, draft: draft) {
+                                    haptic = Haptic(.tap)
+                                    UIPasteboard.general.string = draft.text
+                                    toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
+                                } clear: {
+                                    haptic = Haptic(.tap)
+                                    review.dismiss(item)
+                                    toast = Toast(text: "Cleared the draft for \(item.cardName)") { review.undo(item) }
+                                }
+                            } else if item.kind == "handover", let cardID = item.cardID {
+                                HandoverItem(client: client, review: review, item: item, cardID: cardID) {
+                                    haptic = Haptic(.tap)
+                                    toast = Toast(text: "Copied")
+                                }
+                            } else if let paidItem = item.paidItem {
+                                PaidItemCard(client: client, review: review, item: item, paidItem: paidItem)
+                            }
+                        }
+                        // The guided tour spotlights the first item.
+                        .tourSpotlight(.review, active: item.id == review.items.first?.id)
+                    }
+                }
+                .padding(.horizontal, 14)
+            }
+            .onScrollGeometryChange(for: Bool.self) {
+                $0.contentOffset.y + $0.contentInsets.top > 44  // the title has scrolled under the status bar
+            } action: { _, past in
+                withAnimation(.snappy(duration: 0.25)) { scrolled = past }
+            }
+            .overlay(alignment: .topLeading) {
+                if scrolled {
+                    TitlePill(count: review.items.count) {
+                        withAnimation(.snappy) { proxy.scrollTo(Self.top, anchor: .top) }
+                    }
+                    .padding(.leading, 12)
+                    .padding(.top, 4)
+                    .transition(.scale(0.6, anchor: .topLeading).combined(with: .opacity))
                 }
             }
-            .padding(.horizontal, 14)
         }
+        // No navigation bar: the title is in the list and the pill, so scrolling gives the cards the whole screen.
+        // The title still names the screen for the Back button of the pages it pushes.
+        .toolbar(.hidden, for: .navigationBar)
         .navigationTitle("Review")
         .navigationDestination(for: Card.self) { card in
             CardDetailView(client: client, card: card) { _ in }
@@ -109,6 +139,38 @@ struct QueueView: View {
         .haptic(haptic)
         // The user cleared the last waiting item: Today's count is at zero.
         .haptic(.done, trigger: review.cleared)
+    }
+}
+
+/// The screen's title once it has scrolled away: a small Liquid Glass pill, top left, with how many items wait.
+/// A tap scrolls back to the top.
+private struct TitlePill: View {
+    let count: Int
+    let tap: () -> Void
+
+    var body: some View {
+        Button(action: tap) {
+            HStack(spacing: 6) {
+                Text("Review").font(.subheadline.bold())
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.caption.bold())
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(.red, in: .capsule)
+                }
+            }
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .frame(minHeight: 44)
+        .accessibilityLabel(count > 0 ? "Review, \(count) waiting" : "Review")
+        .accessibilityHint("Scrolls to the top")
     }
 }
 
