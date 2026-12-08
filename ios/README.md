@@ -49,7 +49,9 @@ To run on your own iPhone, open the project in Xcode, pick your team under Signi
 `.github/workflows/ios.yml` runs `scripts/ios-test` on a self-hosted runner, `mac-ios`, on the owner's Mac: GitHub's own macOS runners count ten minutes for each one and used up the free Actions allowance. It runs only on pull requests and pushes to `main` that change `ios/`, `scripts/ios-test` or the workflow.
 
 - The runner lives in `~/actions-runner` and starts with the login session (a launch agent). The Mac must be awake for iOS checks to run; a check waits until then.
-- It runs with the owner's user rights. Only code pushed to this private repo reaches it.
+- It runs with the owner's user rights, so it must never run code from a stranger. The repo is public, so anyone can open a pull request from a fork. Two guards keep that off the Mac:
+  - The repo setting Settings > Actions > General > "Approval for running fork pull request workflows from contributors" is "Require approval for all external contributors": no fork workflow runs until the owner approves it. Never approve a fork run that touches `.github/` or `scripts/`.
+  - The `ios` job skips pull requests from forks. A fork can edit that line in its own copy, which is why the setting above is the real guard.
 - With `/Applications/Xcode_26.6.app` installed, the job builds with it; without, it builds with the default Xcode and the job says so in a warning.
 - Offline after a restart: `launchctl kickstart -k gui/$(id -u)/actions.runner.stratastef-dating-crm.mac-ios`. Status: `gh api repos/stratastef/dating-crm/actions/runners`.
 - Remove it: `cd ~/actions-runner && ./svc.sh uninstall && ./config.sh remove --token "$(gh api -X POST repos/stratastef/dating-crm/actions/runners/remove-token --jq .token)"`.
