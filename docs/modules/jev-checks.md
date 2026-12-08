@@ -6,7 +6,7 @@ Jev is a cheap yes/no classifier reached through treg. It judges one sentence at
 | --- | --- | --- |
 | `jev.ask(sentence, check)` | One yes/no check on one sentence. `check` is a key of `jev.CHECKS`; add a key to add a check, for example a bio dealbreaker. | `bool`. Raises `JevUnavailable` when Jev is not configured or the call fails. |
 | `jev.guardrail_hits(db, user_id, text)` | Draft guardrail on an outgoing message. | The checks hit, from `denies_ai`, `protected_trait`, `overpromise`, `plays_on_insecurity`. Empty means safe to send. |
-| `jev.read_hits(db, user_id, text)` | Limits of the match read, on one inference's value and evidence. | The checks hit, from `about_other_person`, `guesses_protected_trait`, `targets_insecurity`. |
+| `jev.read_hits(db, user_id, text)` | Limits of the match read, on one inference's value and evidence. | The checks hit, from `about_other_person`, `guesses_protected_trait`, `targets_insecurity`, `names_place`. |
 | `jev.handover_hits(db, user_id, text)` | Handover trigger on an incoming message. | The checks hit, from `asks_if_ai`, `logistics`, `place_or_exclusivity`, `personal_info`, `sensitive`. Empty means no handover. |
 | `jev.is_hot_lead(db, user_id, text)` | Hot-lead triage on a draft. | `bool`: the draft deserves a live push. |
 | `jev.dealbreaker_hit(db, user_id, bio, dealbreakers)` | Swipe pre-filter on a candidate's bio. | The first dealbreaker the bio shows, else `None`. `None` too when Jev could not be asked: the cheap model then screens the profile. With `strict=True` it raises `JevUnavailable` instead; swipe autopilot uses that. |

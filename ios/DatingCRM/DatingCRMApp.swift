@@ -46,6 +46,9 @@ struct DatingCRMApp: App {
             .environment(\.splashShowing, splash)
             // The guided tour starts once the splash has gone, never underneath it.
             .environment(\.tourHeld, splash || welcome != nil)
+            // No scroll bars anywhere, like other dating apps. An environment value, so every scroll view and list
+            // below inherits it, including sheets and pushed screens.
+            .scrollIndicators(.hidden)
             .overlay {
                 if splash {
                     // Only the tabs open on Today, whose data the splash waits for.

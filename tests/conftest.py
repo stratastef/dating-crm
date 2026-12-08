@@ -209,6 +209,49 @@ def jev(monkeypatch):
     return stub
 
 
+class StubEmbeddings:
+    """Stands in for `app.embeddings._vectors`, the one function that runs the embedding model.
+
+    A text's vector is its words hashed into the dimensions, normalised, so texts that share words are near.
+    It is off until `on()`: then `embed()` returns None, as when the model cannot be loaded. `fail` makes the
+    model raise. `texts` records what was embedded.
+    """
+
+    def __init__(self):
+        self.enabled = False
+        self.fail = False
+        self.texts: list[str] = []
+
+    def on(self) -> None:
+        self.enabled = True
+
+    def __call__(self, texts: list[str]) -> list[list[float]]:
+        import math
+
+        from app.embeddings import DIMENSIONS
+
+        if not self.enabled or self.fail:
+            raise RuntimeError("no model")
+        self.texts += texts
+        vectors = []
+        for each in texts:
+            vector = [0.0] * DIMENSIONS
+            for word in re.findall(r"[a-z']+", each.lower()):
+                vector[hash(word) % DIMENSIONS] += 1.0
+            vector[0] += 0.01  # never all zeros
+            norm = math.sqrt(sum(value * value for value in vector))
+            vectors.append([value / norm for value in vector])
+        return vectors
+
+
+@pytest.fixture(autouse=True)
+def embeddings(monkeypatch):
+    """Every test gets the stub, so no test loads the model. Call `embeddings.on()` to have embeddings."""
+    stub = StubEmbeddings()
+    monkeypatch.setattr("app.embeddings._vectors", stub)
+    return stub
+
+
 class StubSms:
     """Stands in for `app.sms.send`, the one function that texts a phone. `sent` records each `(phone, body)`."""
 

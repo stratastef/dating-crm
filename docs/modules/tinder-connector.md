@@ -43,7 +43,7 @@ The connector was built from public write-ups of the web API and was never run a
 | `count=60` is accepted on both endpoints | Page size |
 | The response body is `{"data": {"matches": [...], "next_page_token": "..."}}`, and `next_page_token` is absent on the last page and sent back as `page_token` | Paging |
 | A match has `_id` and `person._id`, `person.name` | Card `external_id` and name, telling senders apart |
-| A match's `person` has optional `bio`, `birth_date`, `photos` (objects with `url`), `jobs` (`title.name`, `company.name`), `schools` (`name`) and `city.name`, as a candidate's `user` does | The card's `profile` and photos. A missing field stays empty |
+| A match's `person` has optional `bio`, `birth_date`, `photos` (objects with `url`), `jobs` (`title.name`, `company.name`), `schools` (`name`) and `city.name`, as a candidate's `user` does | The card's `profile` and photos, and a swipe candidate's `profile`. A missing field stays empty |
 | A match from `message=1` has `messages`, a list that includes its newest message, each with `_id` and `sent_date` | `last_message_id`. If the list is missing or empty, sync reads that match's messages on every run. If it holds only older messages, sync misses new ones |
 | `GET /v2/matches/{match_id}/messages?count=60` returns `{"data": {"messages": [...], "next_page_token": "..."}}` | `read_messages` |
 | A message has `_id`, `from` (a user ID), `message` (the text) and `sent_date` (ISO 8601) | Message `external_id`, sender, body, time |

@@ -16,6 +16,9 @@ jobs:
   ios:
     # The owner's Mac as a self-hosted runner (ios/README.md, "CI runner"): GitHub's macOS minutes count 10x and used up the free allowance.
     runs-on: [self-hosted, macOS]
+    # The repo is public, so never run a fork's pull request on the Mac. A fork can edit this line in its own copy,
+    # so the real guard is the repo setting "Require approval for all external contributors" (ios/README.md, "CI runner").
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@v4
       # Xcode 26.6 is the oldest toolchain the project supports, and it rejects code Xcode 27 accepts.

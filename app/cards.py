@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, computed_field, field_validator
 from sqlalchemy import Connection, Row, text
 from sqlalchemy.exc import IntegrityError
 
-from app import calendar, handover, tombstones
+from app import calendar, handover, moments, tombstones
 from app.auth import CurrentUser, Db
 from app.autopilot import autopilot_allowed
 from app.card_lookup import is_video, own_card
@@ -276,6 +276,11 @@ def store_profile(db: Connection, user_id: int, card_id: int, profile: dict, pho
         text("UPDATE cards SET profile = CAST(:profile AS jsonb) WHERE id = :card_id AND user_id = :user_id"),
         {"profile": MatchProfile.model_validate(profile).model_dump_json(), "card_id": card_id, "user_id": user_id},
     )
+    from app.lookalikes import queue_vibe  # imported here: app.lookalikes reaches modules that import this one
+    from app.reads import queue_read
+
+    queue_read(db, user_id, card_id)  # a first read sees the photos; it queues the vibe when done
+    queue_vibe(db, user_id, card_id)  # the profile alone, until then
     for url in photos:
         db.execute(
             text(
@@ -448,8 +453,8 @@ def insert_message(
     stored through this function, so those effects are in one place:
 
     - from either side: autopilot's planned send to the match is dropped;
-    - from `me`: the style profile is rewritten from the user's own messages, a pending handover ends, and the
-      card's copied drafts older than the message are `sent`;
+    - from `me`: the style profile is rewritten from the user's own messages, the card is cut into moments again
+      (`app/moments.py`), a pending handover ends, and the card's copied drafts older than the message are `sent`;
     - from `them`: Stalled is cleared, the handover trigger runs, and chat autopilot is asked to reply.
 
     Returns the stored message, or None when the user has no such card. `sent_at` defaults to now. A message
@@ -486,6 +491,7 @@ def insert_message(
     drop_planned_sends(db, user_id, card_id)
     if sender == "me":
         queue_profile(db, user_id)
+        moments.queue_card(db, user_id, card_id)  # the reply is a new moment to learn from
         handover.answered(db, user_id, card_id)
         # The user pasted what they copied: a copied draft older than this message is sent (ADR 0003).
         db.execute(

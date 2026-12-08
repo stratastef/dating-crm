@@ -17,7 +17,8 @@ struct Splash: View {
     /// When the app came to the foreground, so the splash is on screen. On a cold launch iOS can still be showing the
     /// launch screen when the view first appears: starting then played part of the animation, or all of it, unseen.
     @State private var shown: ContinuousClock.Instant?
-    @State private var ring = 0.0
+    /// The ring draws itself once this is set (`HourMark.RingDraw`).
+    @State private var drawn = false
     @State private var dot = 0.0
     @State private var word = false
     /// The splash fades itself out: an animation around the app's `splash = false` was lost at the scene root, so the
@@ -41,6 +42,7 @@ struct Splash: View {
         .background { Color(uiColor: .systemBackground).ignoresSafeArea() }  // paper, as on the launch screen
         .opacity(leaving ? 0 : 1)
         .accessibilityHidden(true)
+        .onAppear { HourRing.prepare() }  // starts the engine off the main thread, ready for the hour at 290 ms
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active, shown == nil { shown = .now }
         }
@@ -50,7 +52,7 @@ struct Splash: View {
                 if HapticsSetting.isOn { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }  // just the landing
                 return
             }
-            withAnimation(.easeInOut(duration: 0.52).delay(0.12)) { ring = 1 }
+            drawn = true  // Core Animation draws the ring, 0.52 s with ease-in-out after 0.12 s
             withAnimation(.easeOut(duration: 0.18).delay(0.56)) { dot = 1.18 }
             withAnimation(.easeOut(duration: 0.32).delay(0.76)) { word = true }
             // The hour's six rising taps run under the ring; its full tap, 450 ms in, lands with the dot at 740 ms.
@@ -71,9 +73,13 @@ struct Splash: View {
 
     private var mark: some View {
         // The mark's ring spans 392 of the 512 grid, centered in the same 120 pt as before.
-        HourMark(ring: motionReduced ? 1 : ring, dot: motionReduced ? 1 : dot)
-            .frame(width: Self.size * 392 / 512, height: Self.size * 392 / 512)
-            .frame(width: Self.size, height: Self.size)
+        // Core Animation draws the ring, so it stays smooth while the app loads underneath: a SwiftUI trim stuttered.
+        HourMark(
+            dot: motionReduced ? 1 : dot,
+            draw: .init(drawn: motionReduced || drawn, duration: motionReduced ? 0 : 0.52)
+        )
+        .frame(width: Self.size * 392 / 512, height: Self.size * 392 / 512)
+        .frame(width: Self.size, height: Self.size)
     }
 
     private struct Gate: Equatable {

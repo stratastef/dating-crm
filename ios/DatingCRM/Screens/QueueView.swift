@@ -12,8 +12,13 @@ struct QueueView: View {
     @State private var haptic: Haptic?
     /// The match whose full profile is open, from a tap on their face.
     @State private var profile: Card?
-    /// The card the profile's Open chat pushes.
-    @State private var opened: Card?
+    /// The swipe profile a paid item is for, by candidate ID, from a tap on their face.
+    @State private var candidate: Int?
+    /// The profile grows out of the tapped item and shrinks back into it.
+    @Namespace private var zoom
+    /// Scrolled past the title: the floating pill shows.
+    @State private var scrolled = false
+    private static let top = "top"
 
     init(client: APIClient) {
         self.client = client
@@ -21,82 +26,151 @@ struct QueueView: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 14) {
-                if let error = review.error {
-                    ErrorRow(text: error) { await review.load() }
-                }
-                if !review.loaded && review.error == nil {
-                    ForEach(0..<2, id: \.self) { SkeletonPhotoCard().accessibilityHidden($0 > 0) }
-                }
-                if review.loaded && review.items.isEmpty {
-                    ContentUnavailableView("Nothing to review", systemImage: "checkmark.circle")
-                        .fontDesign(.serif)
-                        .tourSpotlight(.review)
-                }
-                ForEach(review.items) { item in
-                    Group {
-                        // Kinds this version does not know are not shown.
-                        if item.kind == "draft" || item.kind == "failed_send", let draft = item.draft {
-                            DraftItem(client: client, review: review, item: item, draft: draft) {
-                                haptic = Haptic(.tap)
-                                review.dismiss(item)
-                                toast = Toast(text: "Dismissed the draft for \(item.cardName)") { review.undo(item) }
-                            } copied: {
-                                toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
-                            } sent: { at in
-                                review.remove(item)
-                                let undo: () -> Void = { Task { await review.undoSend(item) } }
-                                if let at {  // Send at: no Undo wait, so no ring; Undo takes the scheduled send back
-                                    toast = Toast(text: "Goes to \(item.cardName) \(RelativeTime.at(at))", undo: undo)
-                                } else {
-                                    toast = .sending(to: item.cardName, undo: undo)
-                                }
-                            }
-                        } else if item.kind == "copied_draft", let draft = item.draft {
-                            CopiedDraftItem(item: item, draft: draft) {
-                                haptic = Haptic(.tap)
-                                UIPasteboard.general.string = draft.text
-                                toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
-                            } clear: {
-                                haptic = Haptic(.tap)
-                                review.dismiss(item)
-                                toast = Toast(text: "Cleared the draft for \(item.cardName)") { review.undo(item) }
-                            }
-                        } else if item.kind == "handover", let cardID = item.cardID {
-                            HandoverItem(client: client, review: review, item: item, cardID: cardID) {
-                                haptic = Haptic(.tap)
-                                toast = Toast(text: "Copied")
-                            }
-                        } else if let paidItem = item.paidItem {
-                            PaidItemCard(client: client, review: review, item: item, paidItem: paidItem)
-                        }
+        ScrollViewReader { proxy in
+            ScrollView {
+                // Not lazy: a lazy stack sizes its items again after a refresh replaces them, and the scroll view's
+                // content size changing while it springs back left the items parked below the title (Stefan's video).
+                // Review holds a handful of items, so building them all at once costs nothing.
+                VStack(spacing: 14) {
+                    // The title scrolls away with the list; the pill takes over once it has gone.
+                    Text("Review")
+                        .font(.largeTitle.bold())
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 4)
+                        .accessibilityAddTraits(.isHeader)
+                        .id(Self.top)
+                    if let error = review.error {
+                        ErrorRow(text: error) { await review.load() }
                     }
-                    // The guided tour spotlights the first item.
-                    .tourSpotlight(.review, active: item.id == review.items.first?.id)
+                    if !review.loaded && review.error == nil {
+                        ForEach(0..<2, id: \.self) { SkeletonPhotoCard().accessibilityHidden($0 > 0) }
+                    }
+                    if review.loaded && review.items.isEmpty {
+                        ContentUnavailableView("Nothing to review", systemImage: "checkmark.circle")
+                            .fontDesign(.serif)
+                            .tourSpotlight(.review)
+                    }
+                    ForEach(review.items) { item in
+                        Group {
+                            // Kinds this version does not know are not shown.
+                            if item.kind == "draft" || item.kind == "failed_send", let draft = item.draft {
+                                DraftItem(client: client, review: review, item: item, draft: draft) {
+                                    haptic = Haptic(.tap)
+                                    review.dismiss(item)
+                                    toast = Toast(text: "Dismissed the draft for \(item.cardName)") { review.undo(item) }
+                                } copied: {
+                                    toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
+                                } sent: { at in
+                                    review.remove(item)
+                                    let undo: () -> Void = { Task { await review.undoSend(item) } }
+                                    if let at {  // Send at: no Undo wait, so no ring; Undo takes the scheduled send back
+                                        toast = Toast(text: "Goes to \(item.cardName) \(RelativeTime.at(at))", undo: undo)
+                                    } else {
+                                        toast = .sending(to: item.cardName, undo: undo)
+                                    }
+                                }
+                            } else if item.kind == "copied_draft", let draft = item.draft {
+                                CopiedDraftItem(item: item, draft: draft) {
+                                    haptic = Haptic(.tap)
+                                    UIPasteboard.general.string = draft.text
+                                    toast = Toast(text: "Copied. Paste it in \(item.datingApp).")
+                                } clear: {
+                                    haptic = Haptic(.tap)
+                                    review.dismiss(item)
+                                    toast = Toast(text: "Cleared the draft for \(item.cardName)") { review.undo(item) }
+                                }
+                            } else if item.kind == "handover", let cardID = item.cardID {
+                                HandoverItem(client: client, review: review, item: item, cardID: cardID) {
+                                    haptic = Haptic(.tap)
+                                    toast = Toast(text: "Copied")
+                                }
+                            } else if let paidItem = item.paidItem {
+                                PaidItemCard(client: client, review: review, item: item, paidItem: paidItem)
+                            }
+                        }
+                        // The guided tour spotlights the first item.
+                        .tourSpotlight(.review, active: item.id == review.items.first?.id)
+                    }
+                }
+                .padding(.horizontal, 14)
+            }
+            .onScrollGeometryChange(for: Bool.self) {
+                $0.contentOffset.y + $0.contentInsets.top > 44  // the title has scrolled under the status bar
+            } action: { _, past in
+                withAnimation(.snappy(duration: 0.25)) { scrolled = past }
+            }
+            .overlay(alignment: .topLeading) {
+                if scrolled {
+                    TitlePill(count: review.items.count) {
+                        withAnimation(.snappy) { proxy.scrollTo(Self.top, anchor: .top) }
+                    }
+                    .padding(.leading, 12)
+                    .padding(.top, 4)
+                    .transition(.scale(0.6, anchor: .topLeading).combined(with: .opacity))
                 }
             }
-            .padding(.horizontal, 14)
         }
+        // No navigation bar: the title is in the list and the pill, so scrolling gives the cards the whole screen.
+        // The title still names the screen for the Back button of the pages it pushes.
+        .toolbar(.hidden, for: .navigationBar)
         .navigationTitle("Review")
         .navigationDestination(for: Card.self) { card in
             CardDetailView(client: client, card: card) { _ in }
         }
-        .navigationDestination(item: $opened) { card in
-            CardDetailView(client: client, card: card) { _ in }
+        // A page of its own, not a sheet: it zooms out of the item's photo, and a swipe back (or down) puts it back.
+        .navigationDestination(item: $profile) { card in
+            ReviewProfile(client: client, card: card)
+                .navigationTransition(.zoom(sourceID: ZoomID.card(card.id), in: zoom))
+        }
+        // A paid item's profile opens the same way, so every profile in Review looks and moves alike.
+        .navigationDestination(item: $candidate) { id in
+            CandidateProfile(client: client, candidateID: id)
+                .navigationTransition(.zoom(sourceID: ZoomID.candidate(id), in: zoom))
         }
         .environment(\.openProfile) { profile = $0 }
-        .sheet(item: $profile) { card in
-            MatchProfileView(client: client, person: .init(card: card), actions: .reply { opened = card })
+        .environment(\.openCandidate) { candidate = $0 }
+        .environment(\.profileZoom, zoom)
+        .refreshable {
+            // The load has its own task, so a view update during the refresh cannot cancel it.
+            await Task { await review.load() }.value
         }
-        // In its own task: a refresh's task ends when the view updates under it, which cancelled the load and
-        // left the spinner stuck.
-        .refreshable { await Task { await review.load() }.value }
         .task { await review.load() }
         .toast($toast)
         .haptic(haptic)
         // The user cleared the last waiting item: Today's count is at zero.
         .haptic(.done, trigger: review.cleared)
+    }
+}
+
+/// The screen's title once it has scrolled away: a small Liquid Glass pill, top left, with how many items wait.
+/// A tap scrolls back to the top.
+private struct TitlePill: View {
+    let count: Int
+    let tap: () -> Void
+
+    var body: some View {
+        Button(action: tap) {
+            HStack(spacing: 6) {
+                Text("Review").font(.subheadline.bold())
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.caption.bold())
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(.red, in: .capsule)
+                }
+            }
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .frame(minHeight: 44)
+        .accessibilityLabel(count > 0 ? "Review, \(count) waiting" : "Review")
+        .accessibilityHint("Scrolls to the top")
     }
 }
 
@@ -108,6 +182,31 @@ private extension QueueItem {
 extension EnvironmentValues {
     /// Opens a match's full profile: set by `QueueView`, called by a tap on the face of an item.
     @Entry var openProfile: (Card) -> Void = { _ in }
+    /// Opens the swipe profile a paid item is for, by candidate ID.
+    @Entry var openCandidate: (Int) -> Void = { _ in }
+    /// Where the profile's zoom starts: each item's photo is a source (`ZoomID`).
+    @Entry var profileZoom: Namespace.ID? = nil
+}
+
+/// Which item a profile zooms out of.
+private enum ZoomID: Hashable {
+    case card(Int), candidate(Int)
+}
+
+/// A match's full profile, pushed from Review. Open chat pushes their card on top, so Back returns to the profile.
+private struct ReviewProfile: View {
+    let client: APIClient
+    let card: Card
+
+    @State private var chat: Card?
+
+    var body: some View {
+        MatchProfileView(client: client, person: .init(card: card), actions: .reply { chat = card }, inline: true)
+            .navigationBarTitleDisplayMode(.inline)  // the page's header says the name
+            .navigationDestination(item: $chat) { card in
+                CardDetailView(client: client, card: card) { _ in }
+            }
+    }
 }
 
 /// A face filling the item, with the plate on Liquid Glass over its lower part: the one place glass sits on
@@ -117,12 +216,15 @@ private struct PhotoCard<Plate: View>: View {
     let name: String
     let photo: URL?
     var card: Card? = nil
-    var open: (() -> Void)? = nil
+    /// For a paid item: the swipe profile it is for.
+    var candidateID: Int? = nil
     @ViewBuilder let plate: Plate
 
     /// The open height above the plate, where the face is framed.
     private static var window: CGFloat { 250 }
     @Environment(\.openProfile) private var openProfile
+    @Environment(\.openCandidate) private var openCandidate
+    @Environment(\.profileZoom) private var zoom
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) { plate }
@@ -139,6 +241,7 @@ private struct PhotoCard<Plate: View>: View {
             .padding(.top, Self.window - 10)  // the face shows above the plate
             .background { FacePhoto(name: name, photo: photo, window: Self.window) }
             .clipShape(.rect(cornerRadius: 30))
+            .zoomSource(id: card.map { ZoomID.card($0.id) } ?? candidateID.map { ZoomID.candidate($0) }, in: zoom)
             // Over the face only, so the plate's buttons and the draft keep their own taps.
             .overlay(alignment: .top) { face }
     }
@@ -150,10 +253,21 @@ private struct PhotoCard<Plate: View>: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(name)'s profile")
                 .accessibilityHint("Opens the full profile")
-        } else if let open {
-            Button(action: open) { FaceTarget() }
+        } else if let candidateID {
+            Button { openCandidate(candidateID) } label: { FaceTarget() }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(name)'s profile")
+        }
+    }
+}
+
+private extension View {
+    /// The start of the profile's zoom, for an item with a card.
+    @ViewBuilder func zoomSource(id: ZoomID?, in namespace: Namespace.ID?) -> some View {
+        if let id, let namespace {
+            matchedTransitionSource(id: id, in: namespace) { $0.clipShape(.rect(cornerRadius: 30)) }
+        } else {
+            self
         }
     }
 }
@@ -451,11 +565,11 @@ private struct PaidItemCard: View {
     let paidItem: PaidItem
 
     @State private var busy = false
-    @State private var showsProfile = false
     @State private var approvals = 0
+    @Environment(\.openCandidate) private var openCandidate
 
     var body: some View {
-        PhotoCard(name: paidItem.name, photo: paidItem.photoUrl, open: paidItem.candidateID == nil ? nil : { showsProfile = true }) {
+        PhotoCard(name: paidItem.name, photo: paidItem.photoUrl, candidateID: paidItem.candidateID) {
             ItemHeader(item: item, name: paidItem.name)
             AdaptiveStack {
                 Label(paidItem.title, systemImage: "star.circle")
@@ -467,8 +581,8 @@ private struct PaidItemCard: View {
             if !paidItem.reason.isEmpty {
                 Text(paidItem.reason)
             }
-            if paidItem.candidateID != nil {
-                Button("See \(paidItem.name)'s profile", systemImage: "person.crop.rectangle") { showsProfile = true }
+            if let candidateID = paidItem.candidateID {
+                Button("See \(paidItem.name)'s profile", systemImage: "person.crop.rectangle") { openCandidate(candidateID) }
                     .frame(minHeight: 44)
             }
             AdaptiveStack(spacing: 8) {
@@ -478,11 +592,6 @@ private struct PaidItemCard: View {
                     .buttonStyle(.primaryCapsule)
             }
             .disabled(busy)
-        }
-        .sheet(isPresented: $showsProfile) {
-            if let candidateID = paidItem.candidateID {
-                CandidateProfile(client: client, candidateID: candidateID)
-            }
         }
         .haptic(.thud, trigger: approvals)
     }
@@ -511,37 +620,28 @@ private struct PaidItemCard: View {
     }
 }
 
-/// The profile a paid item is for, in `MatchProfileView`, once it is found among the waiting swipe candidates.
+/// The profile a paid item is for, in `MatchProfileView` as a page like a match's, once it is found among the
+/// waiting swipe candidates.
 private struct CandidateProfile: View {
     let client: APIClient
     let candidateID: Int
 
-    @Environment(\.dismiss) private var dismiss
     @State private var candidate: SwipeCandidate?
     @State private var error: String?
 
     var body: some View {
         Group {
             if let candidate {
-                MatchProfileView(client: client, person: .init(candidate: candidate))
-            } else {
-                NavigationStack {
-                    Group {
-                        if let error {
-                            ErrorRow(text: error) { await load() }
-                        } else {
-                            ProgressView()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                MatchProfileView(client: client, person: .init(candidate: candidate), inline: true)
+            } else if let error {
+                ErrorRow(text: error) { await load() }
                     .padding(.horizontal, 14)
-                    .navigationTitle("Profile")
-                    .toolbar {
-                        Button("Done") { dismiss() }
-                    }
-                }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
 

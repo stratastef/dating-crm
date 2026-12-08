@@ -130,7 +130,8 @@ def spend(db: Connection, user_id: int, proposal: Row) -> str:
         )
         target = f"candidate:{claimed.candidate_id}"
     try:
-        spent = None not in args and _run(db, user_id, _connectors()[claimed.app](), claimed.item, *args)
+        connector = _connectors().get(claimed.app)  # None for an app with no connector: nothing can be spent there
+        spent = connector is not None and None not in args and _run(db, user_id, connector(), claimed.item, *args)
     except (CapabilityUnavailable, CapabilityFailed):
         spent = False
     if not spent:

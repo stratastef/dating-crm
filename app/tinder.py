@@ -77,7 +77,7 @@ class TinderConnector(Connector):
 
     def read_candidates(self, token: str) -> list[dict]:
         """The next profiles Tinder offers to swipe on: `id`, `name`, `bio` (may be empty), `photos` (URLs), `age`
-        and `distance_mi` (None when Tinder leaves them out)."""
+        and `distance_mi` (None when Tinder leaves them out), and `profile` (the `MatchProfile` fields Tinder gives)."""
         with self._client(token) as client:
             response = client.get("/v2/recs/core")
             response.raise_for_status()
@@ -89,6 +89,7 @@ class TinderConnector(Connector):
                     "photos": [photo["url"] for photo in result["user"].get("photos", [])],
                     "age": _age(result["user"].get("birth_date")),
                     "distance_mi": result.get("distance_mi"),
+                    "profile": {**_profile(result["user"]), "distance_mi": result.get("distance_mi")},
                 }
                 # Tinder answers without `results` when it has nobody left to show.
                 for result in response.json()["data"].get("results") or []
