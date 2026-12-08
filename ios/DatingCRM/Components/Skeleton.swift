@@ -22,7 +22,7 @@ struct Shimmer: ViewModifier {
 
     // Brighter than the grey in light mode, a faint lift in dark mode.
     private static let highlight = Color(
-        uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.09) : UIColor(white: 1, alpha: 0.6) })
+        uiColor: .dynamic(light: UIColor(white: 1, alpha: 0.6), dark: UIColor(white: 1, alpha: 0.09)))
 
     func body(content: Content) -> some View {
         content

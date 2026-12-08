@@ -14,7 +14,8 @@ struct TodayView: View {
     @State private var rating: Card?
     @State private var timeZoneSent = false
     @State private var scrolled: CGFloat = 0
-    @State private var settingUp = false
+    /// Setup open over Today, on the page of the row tapped.
+    @State private var settingUp: SetupOpening?
     @State private var toast: Toast?
     /// The number shown while the count rolls up from 0; nil the rest of the time.
     @State private var rolling: Int?
@@ -42,9 +43,14 @@ struct TodayView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 if let setup = today?.setup {
-                    FinishSetupRow(stepsLeft: setup.stepsLeft, motionReduced: motionReduced) { settingUp = true } dismiss: {
+                    FinishSetupCard(client: client, stepsLeft: setup.stepsLeft) { settingUp = SetupOpening(start: $0) } dismiss: {
                         Task { await dismissSetup() }
                     }
+                    // The card's edge 6 pt in, so its 14 pt padding puts the ring on the screen's 20 pt margin. A
+                    // card has no divider of its own.
+                    .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
                 if let error {
                     ErrorRow(text: error) { await load() }
@@ -81,8 +87,8 @@ struct TodayView: View {
                     Task { await rate(card, stars, note) }
                 }
             }
-            .fullScreenCover(isPresented: $settingUp, onDismiss: { Task { await load() } }) {
-                SetupView(client: client) { settingUp = false }
+            .fullScreenCover(item: $settingUp, onDismiss: { Task { await load() } }) { opening in
+                SetupView(client: client, start: opening.start) { settingUp = nil }
             }
             .toast($toast)
             .refreshable { await load() }
@@ -310,70 +316,6 @@ private struct Counter: View {
         case 1: "1 is a hot lead."
         default: "\(review.hot) are hot leads."
         }
-    }
-}
-
-/// "Finish setup" under the count: how many steps are left, opening setup on them, and a button to hide it.
-private struct FinishSetupRow: View {
-    let stepsLeft: Int
-    let motionReduced: Bool
-    let open: () -> Void
-    let dismiss: () -> Void
-
-    @State private var shown = 0.0
-
-    private var total: Int { SetupStep.Step.allCases.count }
-    private var done: Int { max(total - stepsLeft, 0) }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button(action: open) {
-                HStack(spacing: 14) {
-                    ProgressRing(progress: shown, label: "\(done)/\(total)")
-                        .padding(.vertical, Space.xs)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Finish setup").font(.headline)
-                        Text(stepsLeft == 1 ? "1 step left" : "\(stepsLeft) steps left")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondaryText)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Finish setup, \(done) of \(total) steps done")
-            }
-            Button(action: dismiss) {
-                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(.rect)
-            }
-            .accessibilityLabel("Hide Finish setup")
-        }
-        // Two buttons in one row: plain, so each takes only its own taps.
-        .buttonStyle(.plain)
-        .task(id: stepsLeft) {
-            let target = Double(done) / Double(max(total, 1))
-            withAnimation(motionReduced ? nil : .easeOut(duration: 0.8).delay(0.2)) { shown = target }
-        }
-    }
-}
-
-/// Setup's progress as a ring: a faint track, the accent arc for the share done, and "2/5" inside.
-private struct ProgressRing: View {
-    let progress: Double
-    let label: String
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(Color.secondaryText.opacity(0.25), lineWidth: 4)
-            Circle()
-                .trim(from: 0, to: progress)
-                .stroke(.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            Text(label)
-                .font(.caption2.weight(.semibold))
-                .monospacedDigit()
-        }
-        .frame(width: 40, height: 40)
     }
 }
 

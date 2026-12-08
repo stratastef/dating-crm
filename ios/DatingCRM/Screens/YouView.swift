@@ -16,6 +16,7 @@ struct YouView: View {
     /// The Haptics switch (`HapticsSetting`): kept on this phone only.
     @AppStorage(HapticsSetting.key) private var haptics = true
     @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
+    @State private var replayingOnboarding = false
     @State private var replaysIntro = false
     /// The first row's id, to scroll back to.
     private static let top = "top"
@@ -66,6 +67,7 @@ struct YouView: View {
                 Section {
                     // The welcome carousel, then `MainTabView` shows the tour again, from Today.
                     Button("Replay the tour") { replaysIntro = true }
+                    Button("Replay onboarding") { replayingOnboarding = true }
                 } header: {
                     Text("Help").foregroundStyle(Color.primary)
                 }
@@ -91,6 +93,9 @@ struct YouView: View {
             }) {
                 WelcomeCarousel { replaysIntro = false }
                     .modifier(MotionReducedReader())
+            }
+            .fullScreenCover(isPresented: $replayingOnboarding) {
+                ReplayOnboarding(client: client) { replayingOnboarding = false }
             }
         }
         .task {
@@ -127,5 +132,28 @@ struct YouView: View {
 
     private var swipeLayout: some View {
         List { SwipeLayoutSection(client: client) }.navigationTitle("Swipe layout")
+    }
+}
+
+/// Onboarding again from the start, for an account that already finished it: the new-account welcome, then every setup
+/// page with the answers already saved filled in. Nothing is reset; leaving early keeps what was already set.
+struct ReplayOnboarding: View {
+    let client: APIClient
+    let finish: () -> Void
+    @State private var welcome = true
+
+    var body: some View {
+        SetupView(client: client, firstRun: true, finish: finish)
+            // Goodhour's first line waits for the welcome to go before it types.
+            .environment(\.tourHeld, welcome)
+            .overlay {
+                if welcome {
+                    Welcome(newAccount: true) {
+                        withAnimation(.easeInOut(duration: 0.3)) { welcome = false }
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .modifier(MotionReducedReader())
     }
 }

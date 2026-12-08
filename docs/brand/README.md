@@ -66,7 +66,7 @@ Rules:
 - Indigo never lands on buttons, links or the selected tab, in the app or on the web. Primary buttons are ink capsules.
 - One accent element per view in marketing too: the dot in the mark counts as that view's one accent.
 - Never put `#4F46E5` on black (3.3:1). On dark surfaces use `#A5B4FC`.
-- No gradients except the in-app color field behind Today's counter (ADR 0009).
+- No gradients except the in-app color field behind Today's counter (ADR 0009). The same field may sit low behind setup's glass panel, since setup ends on Today (owner's decision, 2026-12-08).
 
 For the web app:
 
@@ -141,7 +141,7 @@ The API deploys to the placeholder host `crm.mithrandir.one` (PR #77). Domains c
 Do these in order:
 
 1. **Trademark search.** Run a knock-out search for "Goodhour" at the USPTO and EUIPO (classes 9, 42 and 45), then buy the domain.
-2. **DNS.** Add an `A` record for `api.<domain>` pointing at `74.208.250.12`. Keep `crm.mithrandir.one` until every signed-in iPhone has moved.
+2. **DNS.** Add an `A` record for `api.<domain>` pointing at the VPS (the same address as `crm.mithrandir.one`). Keep `crm.mithrandir.one` until every signed-in iPhone has moved.
 3. **Caddy.** On the VPS, add an `api.<domain>` site block to the Caddyfile, the same as the one in `docs/deploy.md`. Caddy fetches the certificate on the first request. To move old clients, set `crm.mithrandir.one { redir https://api.<domain>{uri} 308 }`. Use 308, not `permanent` (301), so `POST` stays `POST`.
 4. **CI.** In `.github/workflows/ci.yml`, change `PUBLIC_URL: https://crm.mithrandir.one` (line 61 on `claude/deploy-pipeline`). The post-deploy health check uses it.
 5. **`docs/deploy.md`.** Update lines 3 and 8 (host), 20–21 (Caddy comment and site block), 33 (DNS record) and 59 (`GOOGLE_REDIRECT_URI`).

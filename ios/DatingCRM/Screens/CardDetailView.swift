@@ -1,22 +1,29 @@
 import SwiftUI
 
-/// One card, as Chat or Details; the toolbar's info button switches between them. The navigation bar shows the
-/// match's face and name, which open their full profile (`MatchProfileView`), a page beside the card: a swipe left shows it.
+/// One card, as three pages side by side that the user swipes between: Chat, the match's full profile
+/// (`MatchProfileView`), and Details. The navigation bar shows the match's face and name over three dots for the
+/// pages; a tap on it moves between Chat and the profile. Nothing else in the bar opens another view.
 ///
-/// Chat is a clean messenger: a short intro (face, name, how they matched, View profile), the conversation as
-/// bubbles and the handover banner at its end. A pending draft sits in the thread as the user's next bubble, dashed
-/// (`DraftBubble`): a tap edits it in place, a long press offers tone rewrites, Write another, Why this reply, the
-/// match's persona, Send, Copy and Dismiss. The composer (`DraftComposer`) docks a slim bar under it, or the whole
-/// dock for planned, scheduled, copied and failed sends. Write another shows takes as dashed bubbles to pick from.
+/// Chat is a clean messenger: a short intro (face, name, how they matched, View profile, Open in the dating app),
+/// the conversation as bubbles and the handover banner at its end. A pending draft sits in the thread as the user's
+/// next bubble, dashed (`DraftBubble`): a tap edits it in place, a long press offers tone rewrites, Write another,
+/// Why this reply, the match's persona, Send, Copy and Dismiss. The composer (`DraftComposer`) docks a slim bar under
+/// it, or the whole dock for planned, scheduled, copied and failed sends. Write another shows takes as dashed
+/// bubbles to pick from.
 ///
-/// Details holds the match's face as a header, then the stage, next action, due date, notes, the date's rating and
-/// note, and the match read; edits save as the user makes them. The card opens on Chat in Matched and Chatting and on
-/// Details from Number swapped on.
+/// Details holds the stage, next action, due date, notes, the date's rating and note, and the match read; edits save
+/// as the user makes them. The card opens on Chat in Matched and Chatting and on Details from Number swapped on.
 struct CardDetailView: View {
-    enum Tab: String, CaseIterable, Identifiable {
-        case chat = "Chat", details = "Details"
+    enum Page: Int, CaseIterable {
+        case chat, profile, details
 
-        var id: Self { self }
+        var title: String {
+            switch self {
+            case .chat: "Chat"
+            case .profile: "Profile"
+            case .details: "Details"
+            }
+        }
     }
 
     let client: APIClient
@@ -24,7 +31,6 @@ struct CardDetailView: View {
 
     @State private var saved: Card
     @State private var card: Card
-    @State private var tab: Tab
     @State private var messages: [Message] = []
     @State private var loaded = false
     @State private var error: String?
@@ -34,12 +40,9 @@ struct CardDetailView: View {
     @State private var needsVoice = false
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var handoverFired = 0
-    /// 0 the chat or details, 1 the match's profile beside it.
-    @State private var page = 0
+    @State private var page: Page
     /// The draft bubble's frame while it is edited, so a tap anywhere else ends the edit.
     @State private var draftFrame: CGRect = .zero
-    /// How much of the header the name plate covers, so the face is framed above it.
-    @State private var plateHeight: CGFloat = 0
     /// The docked draft's text as the user edits it, in the bubble or the composer.
     @State private var draftText = ""
     @State private var editingDraft = false
@@ -59,51 +62,37 @@ struct CardDetailView: View {
         self.onSaved = onSaved
         _saved = State(initialValue: card)
         _card = State(initialValue: card)
-        _tab = State(initialValue: card.stage.chatsInApp ? .chat : .details)
+        _page = State(initialValue: card.stage.chatsInApp ? .chat : .details)
     }
 
     var body: some View {
         TabView(selection: $page) {
-            Group {
-                switch tab {
-                case .chat: chat
-                case .details: details
-                }
-            }
-            .tag(0)
+            chat.tag(Page.chat)
             MatchProfileView(client: client, person: .init(card: card), inline: true)
-                .tag(1)
+                .tag(Page.profile)
+            details.tag(Page.details)
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
+        .onChange(of: page) { if page != .chat && editingDraft { toggleEditing() } }
         .navigationTitle(card.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Button { showProfile(page == 0) } label: {
-                    VStack(spacing: 1) {
-                        Avatar(name: card.name, photo: card.leadPhotoUrl, size: 30)
-                        Text("\(card.name) \(Image(systemName: "chevron.right"))")
+                Button { showProfile(page == .chat) } label: {
+                    VStack(spacing: 2) {
+                        Avatar(name: card.name, photo: card.leadPhotoUrl, size: 38)
+                        Text(card.name)
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
+                        PageDots(page: page)
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(card.name)'s profile")
-            }
-            if DatingAppLink.supports(card.app) {
-                ToolbarItem(placement: .primaryAction) {
-                    // Opens the match in the dating app: its chat where the app takes a link to it, else the app.
-                    Button {
-                        Task { await DatingAppLink.open(app: card.app, externalID: card.externalId) }
-                    } label: {
-                        Label("Open in \(card.app.capitalized)", systemImage: "arrow.up.right")
-                            .labelStyle(.titleAndIcon)
-                    }
-                }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button(tab == .chat ? "Details" : "Chat", systemImage: tab == .chat ? "info.circle" : "bubble.left") {
-                    tab = tab == .chat ? .details : .chat
+                .accessibilityLabel("\(card.name), \(page.title)")
+                .accessibilityHint(page == .chat ? "Shows their profile" : "Shows the chat")
+                .accessibilityAdjustableAction { direction in
+                    let next = page.rawValue + (direction == .increment ? 1 : -1)
+                    if let shown = Page(rawValue: next) { withAnimation { page = shown } }
                 }
             }
         }
@@ -122,7 +111,7 @@ struct CardDetailView: View {
                 card.dateNote = note
             }
         }
-        // On the whole card, not the Details tab: switching to Chat keeps the debounce, leaving saves at once.
+        // On the whole card, not the Details page: swiping to Chat keeps the debounce, leaving saves at once.
         .autosave(Edits(card), saved: Edits(saved)) { await save($0) }
         .task { await load() }
         .task { persona = try? await client.persona(cardID: card.id) }
@@ -130,41 +119,12 @@ struct CardDetailView: View {
         .haptic(.tick, trigger: editingDraft) { _, editing in editing }
     }
 
-    private static let headerHeight: CGFloat = 340
-
-    /// The match's face filling the header, with name, stage, dating app and how long since they matched on glass.
-    private var header: some View {
-        FacePhoto(name: card.name, photo: card.leadPhotoUrl, window: Self.headerHeight - plateHeight)
-            .frame(height: Self.headerHeight)
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(card.name).font(.title.bold())
-                    Text(caption).font(.subheadline)
-                }
-                .foregroundStyle(Color.primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background {
-                    // As on Review's plates: the fill keeps `.primary` text at 4.5:1 over any photo.
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(Color(uiColor: .systemBackground).opacity(0.72))
-                        .glassEffect(.regular, in: .rect(cornerRadius: 20))
-                }
-                .padding(14)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { plateHeight = $0 }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-            }
-    }
-
     /// "Chatting on Tinder, matched 3d ago".
     private var caption: String {
         "\(card.stage.title) on \(card.app.capitalized)" + (card.createdAt.map { ", matched \(RelativeTime.ago($0))" } ?? "")
     }
 
-    /// The top of the chat: the face, the name and age, how they matched, and View profile.
+    /// The top of the chat: the face, the name and age, how they matched, View profile and Open in the dating app.
     private var intro: some View {
         VStack(spacing: 4) {
             Avatar(name: card.name, photo: card.leadPhotoUrl, size: 64)
@@ -175,13 +135,18 @@ struct CardDetailView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondaryText)
                 .multilineTextAlignment(.center)
-            Button("View profile") { showProfile(true) }
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14)
-                .frame(minHeight: 36)
-                .background(Color(uiColor: .tertiarySystemFill), in: .capsule)
-                .buttonStyle(.plain)
-                .padding(.top, 6)
+            HStack(spacing: 8) {
+                Button("View profile") { showProfile(true) }
+                if DatingAppLink.supports(card.app) {
+                    // Opens the match in the dating app: its chat where the app takes a link to it, else the app.
+                    Button("Open in \(card.app.capitalized)", systemImage: "arrow.up.right") {
+                        Task { await DatingAppLink.open(app: card.app, externalID: card.externalId) }
+                    }
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(IntroButtonStyle())
+            .padding(.top, 6)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
@@ -401,8 +366,7 @@ struct CardDetailView: View {
     private static let thread = "thread"
 
     private func showProfile(_ shown: Bool) {
-        if shown && editingDraft { toggleEditing() }
-        withAnimation { page = shown ? 1 : 0 }
+        withAnimation { page = shown ? .profile : .chat }
     }
 
     private func toggleEditing() {
@@ -472,9 +436,6 @@ struct CardDetailView: View {
 
     private var details: some View {
         List {
-            header
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
             if let error {
                 ErrorRow(text: error) { await load() }
             }
@@ -614,7 +575,7 @@ struct CardDetailView: View {
     }
 }
 
-/// What the Details tab edits. The autosave compares these, not the whole card, whose summary only the server sets.
+/// What the Details page edits. The autosave compares these, not the whole card, whose summary only the server sets.
 private struct Edits: Equatable {
     var stage: Stage
     var notes: String
@@ -669,5 +630,33 @@ private struct Bubble: View {
         .accessibilityValue(
             [message.sentByAutopilot ? AIMarker.Kind.autopilot.spokenLabel : nil, last ? RelativeTime.ago(message.sentAt) : nil]
                 .compactMap(\.self).joined(separator: ", "))
+    }
+}
+
+/// Three dots under the name in the navigation bar, one per page of the card; the shown page's is filled.
+private struct PageDots: View {
+    let page: CardDetailView.Page
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(CardDetailView.Page.allCases, id: \.self) { each in
+                Circle()
+                    .fill(each == page ? Color.primary : Color.secondary.opacity(0.4))
+                    .frame(width: 5, height: 5)
+            }
+        }
+        .animation(.snappy, value: page)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The chat intro's capsules: View profile and Open in the dating app.
+private struct IntroButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .background(Color(uiColor: .tertiarySystemFill), in: .capsule)
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
