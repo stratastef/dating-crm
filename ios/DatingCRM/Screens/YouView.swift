@@ -5,10 +5,12 @@ import SwiftUI
 struct YouView: View {
     let client: APIClient
     let signOut: () async throws -> Void
+    /// The Dashboard headline did not load: the row reads "Dashboard", and the Dashboard screen shows the error.
+    @State private var dashboardFailed = false
 
     @State private var confirmsSignOut = false
     @State private var signOutError: String?
-    // Until it loads, or if it fails, the row reads "Dashboard"; the Dashboard screen shows the error.
+    // Until it loads, the row is the headline's skeleton, so the list does not jump when it comes in.
     @State private var dashboard: Dashboard?
 
     // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`).
@@ -19,7 +21,13 @@ struct YouView: View {
             NavigationLink {
                 DashboardView(client: client)
             } label: {
-                if let dashboard { DashboardHeadline(dashboard: dashboard) } else { Text("Dashboard") }
+                if let dashboard {
+                    DashboardHeadline(dashboard: dashboard)
+                } else if dashboardFailed {
+                    Text("Dashboard")
+                } else {
+                    SkeletonHeadline()
+                }
             }
             NavigationLink("Autopilot") { AutopilotView(client: client) }
             NavigationLink("Preferences") { PreferencesView(client: client) }
@@ -56,7 +64,10 @@ struct YouView: View {
             }
         }
         .navigationTitle("You")
-        .task { dashboard = try? await client.dashboard() }
+        .task {
+            dashboard = try? await client.dashboard()
+            dashboardFailed = dashboard == nil
+        }
         .navigationDestination(item: $opened) { screen in
             switch screen {
             case "dashboard": DashboardView(client: client)

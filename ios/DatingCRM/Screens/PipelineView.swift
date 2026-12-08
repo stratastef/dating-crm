@@ -22,6 +22,9 @@ struct PipelineView: View {
                 if let error {
                     ErrorRow(text: error) { await load() }
                 }
+                if !loaded && error == nil {
+                    SkeletonRows(kind: .card, count: 6)
+                }
                 // One ForEach for headers and cards, so a card that changes group is the same row, and moves.
                 ForEach(rows) { row in
                     switch row {

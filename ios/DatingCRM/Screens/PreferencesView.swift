@@ -34,7 +34,7 @@ struct PreferencesView: View {
             } else if let error {
                 ErrorRow(text: error) { await load() }
             } else {
-                ProgressView()
+                SkeletonRows(kind: .text, count: 4)
             }
         }
         .navigationTitle("Preferences")

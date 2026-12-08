@@ -6,6 +6,7 @@ struct ConnectedAppsView: View {
     let client: APIClient
 
     @State private var apps: [ConnectedApp] = []
+    @State private var loaded = false
     @State private var error: String?
     @State private var connecting: ConnectedApp?
     @State private var choosingCopilotOnly: ConnectedApp?
@@ -15,6 +16,9 @@ struct ConnectedAppsView: View {
         List {
             if let error {
                 ErrorRow(text: error, retry: load)
+            }
+            if !loaded && error == nil {
+                SkeletonRows(kind: .text, count: 3)
             }
             ForEach(apps) { app in
                 row(app)
@@ -119,6 +123,7 @@ struct ConnectedAppsView: View {
         do {
             try await action()
             apps = try await client.connectedApps()
+            loaded = true
             error = nil
         } catch {
             self.error = error.localizedDescription

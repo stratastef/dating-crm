@@ -123,6 +123,9 @@ struct CardDetailView: View {
                     if let error {
                         ErrorRow(text: error) { await load() }
                     }
+                    if !loaded && error == nil {
+                        SkeletonBubbles()
+                    }
                     if loaded && messages.isEmpty {
                         Text("No messages yet")
                             .fontDesign(.serif)

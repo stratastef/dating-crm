@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A person's face in a row: the lead photo at 48 pt, or their initial in New York on the soft accent.
+/// A person's face in a row: the lead photo at 48 pt (a skeleton while it loads), or their initial in New York on
+/// the soft accent.
 struct Avatar: View {
     let name: String
     let photo: URL?
@@ -8,15 +9,19 @@ struct Avatar: View {
     var size: CGFloat = 48
 
     var body: some View {
-        // With no photo, while it loads and if it fails, the monogram shows.
-        AsyncImage(url: photo) { image in
-            image.resizable().scaledToFill().blurredFace()
-        } placeholder: {
-            Text(name.prefix(1).uppercased())
-                .font(.system(size: size * 0.44, weight: .semibold, design: .serif))
-                .foregroundStyle(.accent)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.accentSoft)
+        // While the photo loads, a shimmering skeleton; with no photo or if it fails, the monogram.
+        AsyncImage(url: photo) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFill().blurredFace()
+            } else if photo != nil, phase.error == nil {
+                Circle().fill(.skeleton).skeleton()
+            } else {
+                Text(name.prefix(1).uppercased())
+                    .font(.system(size: size * 0.44, weight: .semibold, design: .serif))
+                    .foregroundStyle(.accent)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.accentSoft)
+            }
         }
         .frame(width: size, height: size)
         .clipShape(.circle)

@@ -33,6 +33,9 @@ struct TodayView: View {
                 if let error {
                     ErrorRow(text: error) { await load() }
                 }
+                if today == nil && error == nil {
+                    SkeletonRows(kind: .card, count: 4)
+                }
                 if let today {
                     if today.isEmpty {
                         ContentUnavailableView("Nothing for today", systemImage: "checkmark.circle")

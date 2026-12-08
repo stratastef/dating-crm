@@ -88,7 +88,7 @@ struct BiosView: View {
             } else if failed == .load {
                 ErrorRow(text: "Your bio did not load. Check your connection, then tap to try again.") { await load() }
             } else {
-                ProgressView()
+                SkeletonRows(kind: .text, count: 4)
             }
         }
         .navigationTitle("Bios and prompts")

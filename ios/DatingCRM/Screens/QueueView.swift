@@ -22,6 +22,9 @@ struct QueueView: View {
                 if let error = review.error {
                     ErrorRow(text: error) { await review.load() }
                 }
+                if !review.loaded && review.error == nil {
+                    ForEach(0..<2, id: \.self) { SkeletonPhotoCard().accessibilityHidden($0 > 0) }
+                }
                 if review.loaded && review.items.isEmpty {
                     ContentUnavailableView("Nothing to review", systemImage: "checkmark.circle")
                         .fontDesign(.serif)
@@ -478,7 +481,12 @@ private struct CandidateProfile: View {
                             Text(candidate.bio)
                         }
                     } else if error == nil {
-                        ProgressView().frame(maxWidth: .infinity)
+                        RoundedRectangle(cornerRadius: 24)
+                            .fill(.skeleton)
+                            .aspectRatio(3 / 4, contentMode: .fit)
+                            .skeleton()
+                        SkeletonBar(height: 14).skeleton().accessibilityHidden(true)
+                        SkeletonBar(width: 220, height: 14).skeleton().accessibilityHidden(true)
                     }
                 }
                 .padding(.horizontal, 14)
