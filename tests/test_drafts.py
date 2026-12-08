@@ -139,3 +139,50 @@ def test_a_draft_wrapped_in_a_code_fence_is_read_from_inside_it(app, client, llm
     llm.reply = f"```json\n{drafted('is biscuit accepting visitors', topic='her dog')}\n```"
 
     assert client.post(f"/cards/{card_id}/drafts").json()["original"] == "is biscuit accepting visitors"
+
+
+def a_card_with_a_draft(app, client, llm) -> tuple[int, int]:
+    card_id = client.post("/cards", json={"app": "hinge", "name": "Maya"}).json()["id"]
+    client.post(f"/cards/{card_id}/messages", json={"sender": "them", "body": "what time were you thinking"})
+    write_profile(app, client, llm, "Short, lowercase, teasing.")
+    llm.reply = drafted("how about 7:30 at thai basil? loser picks dessert")
+    return card_id, client.post(f"/cards/{card_id}/drafts").json()["id"]
+
+
+def test_a_tone_chip_rewrites_the_draft_in_that_tone_and_replaces_it(app, client, llm):
+    card_id, draft_id = a_card_with_a_draft(app, client, llm)
+
+    llm.reply = drafted("7:30, thai basil?")
+    response = client.post(f"/drafts/{draft_id}/rewrite", json={"tone": "shorter", "replace": True})
+
+    assert response.status_code == 201
+    [rewritten] = response.json()
+    assert (rewritten["original"], rewritten["status"], rewritten["card_id"]) == ("7:30, thai basil?", "pending", card_id)
+    assert "shorter" in llm.prompts[-1] and "how about 7:30 at thai basil? loser picks dessert" in llm.prompts[-1]
+    card = client.get(f"/cards/{card_id}").json()
+    assert [draft["id"] for draft in card["drafts"]] == [rewritten["id"]]  # the earlier one is dismissed
+
+
+def test_write_another_gives_takes_and_keeps_the_earlier_draft(app, client, llm):
+    card_id, draft_id = a_card_with_a_draft(app, client, llm)
+
+    llm.replies = [drafted("thursday 7:30? bring your lotus excuses"), drafted("7:30 works. thai basil, then we settle it")]
+    takes = client.post(f"/drafts/{draft_id}/rewrite", json={"count": 2}).json()
+
+    assert [take["original"] for take in takes] == [
+        "thursday 7:30? bring your lotus excuses",
+        "7:30 works. thai basil, then we settle it",
+    ]
+    assert "different take" in llm.prompts[-1]
+    card = client.get(f"/cards/{card_id}").json()
+    assert draft_id in [draft["id"] for draft in card["drafts"]]
+
+
+def test_only_a_pending_draft_can_be_rewritten(app, client, llm):
+    _, draft_id = a_card_with_a_draft(app, client, llm)
+    client.post(f"/drafts/{draft_id}/dismiss")
+
+    assert client.post(f"/drafts/{draft_id}/rewrite", json={"tone": "warmer"}).status_code == 409
+    assert client.post("/drafts/999999/rewrite", json={}).status_code == 404
+    assert client.post(f"/drafts/{draft_id}/rewrite", json={"tone": "meaner"}).status_code == 422
+    assert client.post(f"/drafts/{draft_id}/rewrite", json={"count": 4}).status_code == 422
