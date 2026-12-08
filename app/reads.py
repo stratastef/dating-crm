@@ -12,7 +12,7 @@ from sqlalchemy import Connection, text
 
 from app import jev, llm
 from app.auth import CurrentUser, Db
-from app.card_lookup import chat_lines, conversation, own_card
+from app.card_lookup import chat_lines, conversation, is_video, own_card
 
 router = APIRouter()
 
@@ -155,6 +155,7 @@ def make_read(card_id: int, user: CurrentUser, db: Db):
         text("SELECT url FROM card_photos WHERE card_id = :card_id AND user_id = :user_id ORDER BY id"),
         {"card_id": card_id, "user_id": user.id},
     ).scalars().all()
+    photos = [url for url in photos if not is_video(url)]  # Claude is shown images only
     system = _SYSTEM.replace(
         "{protected_kinds}", ", and one kind per protected trait you can infer" if opted_in else ""
     ).replace(
@@ -218,10 +219,13 @@ def correct(inference_id: int, correction: Correction, user: CurrentUser, db: Db
 
 @router.post("/cards/{card_id}/photos", response_model=Photo, status_code=201)
 def add_photo(card_id: int, photo: Photo, user: CurrentUser, db: Db):
-    """Attach a photo of the match to the card by URL. The next read looks at it."""
+    """Attach a photo of the match to the card by URL. The next read looks at it. A URL the card has is kept once."""
     own_card(db, user.id, card_id)
     db.execute(
-        text("INSERT INTO card_photos (user_id, card_id, url) VALUES (:user_id, :card_id, :url)"),
+        text(
+            "INSERT INTO card_photos (user_id, card_id, url) VALUES (:user_id, :card_id, :url)"
+            " ON CONFLICT (card_id, url) DO NOTHING"
+        ),
         {"user_id": user.id, "card_id": card_id, "url": photo.url},
     )
     return photo

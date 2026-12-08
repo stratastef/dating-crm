@@ -6,13 +6,16 @@ import SwiftUI
 struct YouView: View {
     let client: APIClient
     let signOut: () async throws -> Void
+    /// The Dashboard headline did not load: the row reads "Dashboard", and the Dashboard screen shows the error.
+    @State private var dashboardFailed = false
 
     @State private var confirmsSignOut = false
     @State private var signOutError: String?
-    // Until it loads, or if it fails, the row reads "Dashboard"; the Dashboard screen shows the error.
+    // Until it loads, the row is the headline's skeleton, so the list does not jump when it comes in.
     @State private var dashboard: Dashboard?
     /// The Haptics switch (`HapticsSetting`): kept on this phone only.
     @AppStorage(HapticsSetting.key) private var haptics = true
+    @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
 
     // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`).
     @State private var opened = ProcessInfo.processInfo.environment["DCRM_OPEN"]
@@ -22,9 +25,16 @@ struct YouView: View {
             NavigationLink {
                 DashboardView(client: client)
             } label: {
-                if let dashboard { DashboardHeadline(dashboard: dashboard) } else { Text("Dashboard") }
+                if let dashboard {
+                    DashboardHeadline(dashboard: dashboard)
+                } else if dashboardFailed {
+                    Text("Dashboard")
+                } else {
+                    SkeletonHeadline()
+                }
             }
             NavigationLink("Autopilot") { AutopilotView(client: client) }
+                .tourSpotlight(.you)
             NavigationLink("Preferences") { PreferencesView(client: client) }
             NavigationLink("Swipe layout") { swipeLayout }
             NavigationLink("Connected apps") { ConnectedAppsView(client: client) }
@@ -49,6 +59,12 @@ struct YouView: View {
                 Text("Settings").foregroundStyle(Color.primary)
             }
             Section {
+                // `MainTabView` shows the tour again, from Today.
+                Button("Replay the tour") { tourSeen = false }
+            } header: {
+                Text("Help").foregroundStyle(Color.primary)
+            }
+            Section {
                 Button("Sign out") { confirmsSignOut = true }
                     .confirmationDialog("Sign out of Goodhour?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
                         Button("Sign out", role: .destructive) { Task { await attemptSignOut() } }
@@ -63,7 +79,10 @@ struct YouView: View {
             }
         }
         .navigationTitle("You")
-        .task { dashboard = try? await client.dashboard() }
+        .task {
+            dashboard = try? await client.dashboard()
+            dashboardFailed = dashboard == nil
+        }
         .navigationDestination(item: $opened) { screen in
             switch screen {
             case "dashboard": DashboardView(client: client)

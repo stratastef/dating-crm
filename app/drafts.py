@@ -2,10 +2,11 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import Connection, Row, text
 
 from app import calendar, jev, llm, timing, vault
@@ -282,3 +283,49 @@ def edit_draft(draft_id: int, edit: Edit, user: CurrentUser, db: Db):
     ).one()
     queue_profile(db, user.id)  # feedback loop: the edit shows what the style profile got wrong
     return present(db, user.id, [draft])[0]
+
+
+# What each tone chip asks of a rewrite. The earlier draft's text is quoted into the rule.
+_TONES = {
+    "shorter": "Rewrite this earlier draft shorter, keeping what it says",
+    "funnier": "Rewrite this earlier draft funnier, keeping what it says",
+    "warmer": "Rewrite this earlier draft warmer, keeping what it says",
+    "bolder": "Rewrite this earlier draft bolder: more direct and confident, never pushy",
+}
+_ANOTHER = "Write a different take than this earlier draft, not a rewording of it"
+
+
+class Rewrite(BaseModel):
+    """`tone` rewrites the draft in that tone; without one, Claude writes a different take. `count` takes, 1 to
+    3. `replace` dismisses the draft once its rewrite is stored (a tone chip); without it the caller dismisses
+    the takes it does not keep (Write another)."""
+
+    tone: Literal["shorter", "funnier", "warmer", "bolder"] | None = None
+    count: int = Field(default=1, ge=1, le=3)
+    replace: bool = False
+
+
+@router.post("/drafts/{draft_id}/rewrite", response_model=list[Draft], status_code=201)
+def rewrite_draft(draft_id: int, rewrite: Rewrite, user: CurrentUser, db: Db):
+    """Have Claude write new drafts from a pending one: in a tone, or as other takes. Each is a new pending draft
+    written by `draft_for()`, so it passes the same checks and holds as any draft; the earlier one keeps its text."""
+    from app.review import dismiss_draft  # imported here: app.review imports this module for `Draft`
+
+    row = db.execute(
+        text("SELECT card_id, status, COALESCE(edited, original) AS text FROM drafts WHERE id = :id AND user_id = :user_id"),
+        {"id": draft_id, "user_id": user.id},
+    ).one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="draft not found")
+    if row.status != "pending":
+        raise HTTPException(status_code=409, detail=f"only a pending draft can be rewritten, this one is {row.status}")
+    quoted = " ".join(row.text.split())
+    rule = f"{_TONES[rewrite.tone] if rewrite.tone else _ANOTHER}: <earlier_draft>{quoted}</earlier_draft>"
+    # shortcut: one Claude call per take. Ask for the takes in one call if Write another gets slow or costly.
+    try:
+        drafts = [draft_for(db, user.id, row.card_id, rule)[0] for _ in range(rewrite.count)]
+    except CannotDraft as error:
+        raise HTTPException(status_code=error.status, detail=str(error))
+    if rewrite.replace:
+        dismiss_draft(draft_id, user, db)
+    return present(db, user.id, drafts)

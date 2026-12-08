@@ -38,6 +38,7 @@ struct TodayView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 Counter(review: today?.review ?? ReviewSummary(), shown: shownCount, action: openReview)
+                    .tourSpotlight(.today)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 if let setup = today?.setup {
@@ -47,6 +48,9 @@ struct TodayView: View {
                 }
                 if let error {
                     ErrorRow(text: error) { await load() }
+                }
+                if today == nil && error == nil {
+                    SkeletonRows(kind: .card, count: 4)
                 }
                 if let today {
                     if today.isEmpty {

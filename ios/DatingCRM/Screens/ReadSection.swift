@@ -7,7 +7,8 @@ struct ReadSection: View {
     let cardID: Int
 
     @State private var read: [Inference] = []
-    @State private var reading = false
+    // True from the start, so the first load shows the skeleton, not a flash of "Read match".
+    @State private var reading = true
     @State private var correcting: Inference?
     @State private var correction = ""
     @State private var error: String?
@@ -16,6 +17,10 @@ struct ReadSection: View {
         Section {
             if let error {
                 ErrorRow(text: error) { await load { try await client.read(cardID: cardID) } }
+            }
+            // On the first load, and while Claude reads the match for the first time.
+            if reading && read.isEmpty && error == nil {
+                SkeletonRows(kind: .text, count: 2)
             }
             ForEach(read) { inference in
                 Button {

@@ -4,7 +4,7 @@ import UIKit
 // The haptics vocabulary (docs/brand/motion-and-haptics.md): one feel per meaning, so the same moment always feels
 // the same. Eight system haptics here; the ninth, the hour, is `HourRing`. A haptic answers something the user just
 // did, or something happening on the screen they are looking at, and always comes with a visible change. Never for
-// autopilot work in the background, the splash, scrolling, navigation or tab switches.
+// autopilot work in the background, scrolling, navigation or tab switches.
 extension SensoryFeedback {
     /// Moving through choices: a rating step, an autonomy level.
     static var tick: Self { .selection }

@@ -12,6 +12,9 @@ struct ActivityLogView: View {
             if let error {
                 ErrorRow(text: error) { await load() }
             }
+            if entries == nil && error == nil {
+                SkeletonRows(kind: .text, count: 6)
+            }
             if entries?.isEmpty == true {
                 Text("Nothing yet. Each message, swipe, profile change and calendar hold the app makes shows up here.")
                     .fontDesign(.serif)

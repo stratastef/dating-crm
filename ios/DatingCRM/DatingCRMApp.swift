@@ -34,14 +34,15 @@ struct DatingCRMApp: App {
             }
             .environment(\.todayLoaded) { todayLoaded = true }
             .environment(\.splashShowing, splash)
+            // The guided tour starts once the splash has gone, never underneath it.
+            .environment(\.tourHeld, splash || welcome != nil)
             .overlay {
                 if splash {
                     // Only the tabs open on Today, whose data the splash waits for.
                     Splash(ready: todayLoaded || session.client == nil || session.isNewAccount) {
-                        withAnimation(.easeInOut(duration: 0.3)) { splash = false }
+                        splash = false  // it has already faded itself out
                     }
                     .modifier(MotionReducedReader())
-                    .transition(.opacity)
                 }
             }
             .overlay {

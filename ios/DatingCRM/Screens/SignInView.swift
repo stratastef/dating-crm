@@ -31,9 +31,16 @@ struct SignInView: View {
     /// How long the user waits before asking for a new code.
     private let resendWait: TimeInterval = 30
 
+    /// Spacing, on one 8 pt scale: 8 from a label to its field, 24 between the parts of a step, 40 from the lockup
+    /// to the step. Margins are 24, and the column stops at 440 pt on iPad and in landscape.
+    private enum Layout {
+        static let margin: CGFloat = 24
+        static let column: CGFloat = 440
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 40) {
                 Lockup()
                     .onLongPressGesture(minimumDuration: 2) { showsDeveloperSignIn = true }
                 Group {
@@ -44,8 +51,27 @@ struct SignInView: View {
                     }
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 48)
+            .frame(maxWidth: Layout.column, alignment: .leading)
+            .padding(.horizontal, Layout.margin)
+            .padding(.top, 56)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
+        }
+        // The step's actions sit at the bottom, in thumb reach, and ride above the keyboard while it is up.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Group {
+                if let number = codeSentTo {
+                    codeActions(number).transition(.opacity)
+                } else {
+                    phoneActions.transition(.opacity)
+                }
+            }
+            .frame(maxWidth: Layout.column)
+            .padding(.horizontal, Layout.margin)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .background(Color(uiColor: .systemBackground))
         }
         .scrollDismissesKeyboard(.interactively)
         .tint(.primary)
@@ -54,7 +80,7 @@ struct SignInView: View {
     }
 
     private var phoneStep: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 24) {
             Text("Sign in with your phone number. We'll text you your Goodhour code.")
                 .font(.body.leading(.loose))
                 .fontDesign(.serif)
@@ -66,12 +92,15 @@ struct SignInView: View {
                     .transition(revealTransition)
             }
             errorLabel
-            Button(isWorking ? "Sending…" : "Send code") { Task { await sendCode() } }
-                .buttonStyle(.primaryCapsule)
-                .disabled(national.isEmpty || inviteCode == "" || isWorking)
         }
         .sheet(isPresented: $showsCountries) { CountryPicker(region: $region) }
         .onChange(of: region) { national = PhoneNumber.formatted(national, region: region) }
+    }
+
+    private var phoneActions: some View {
+        Button(isWorking ? "Sending…" : "Send code") { Task { await sendCode() } }
+            .buttonStyle(.primaryCapsule)
+            .disabled(national.isEmpty || inviteCode == "" || isWorking)
     }
 
     /// The country's flag and dialing code, which opens the country list, then the number on its own. A pasted or
@@ -115,8 +144,8 @@ struct SignInView: View {
     }
 
     private func codeStep(_ number: String) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("We texted your Goodhour code to \(number). It is valid for 10 minutes.")
+        VStack(alignment: .leading, spacing: 24) {
+            Text("We texted your Goodhour code to \(shown(number)). It is valid for 10 minutes.")
                 .font(.body.leading(.loose))
                 .fontDesign(.serif)
             field("Your Goodhour code", text: $code, prompt: "6 digits", focus: .code)
@@ -124,30 +153,61 @@ struct SignInView: View {
                 .textContentType(.oneTimeCode)
                 .onChange(of: code) { _, typed in code = String(typed.filter(\.isNumber).prefix(6)) }
             errorLabel
+        }
+    }
+
+    /// Sign in, then the two ways out as plain buttons on one line: a new code, and another number. They stack when
+    /// large text leaves no room for both.
+    private func codeActions(_ number: String) -> some View {
+        VStack(spacing: 4) {
             Button(isWorking ? "Signing in…" : "Sign in") { Task { await signIn(number) } }
                 .buttonStyle(.primaryCapsule)
                 .disabled(code.count != 6 || isWorking)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let wait = Int(codeSentAt.addingTimeInterval(resendWait).timeIntervalSince(context.date).rounded(.up))
-                Button {
-                    Task { await sendCode(to: number) }
-                } label: {
-                    // Tabular figures, so the countdown does not jitter as it ticks.
-                    Text(wait > 0 ? "Send a new code in \(wait) s" : "Send a new code").monospacedDigit()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    resendButton(number)
+                    useAnotherNumber
                 }
-                .buttonStyle(.secondaryCapsule)
-                .disabled(wait > 0 || isWorking)
-            }
-            Button("Use another number") {
-                withAnimation(reveal) {
-                    codeSentTo = nil
-                    code = ""
-                    error = nil
+                VStack(spacing: 0) {
+                    resendButton(number)
+                    useAnotherNumber
                 }
             }
-            .font(.body.weight(.medium))
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .font(.subheadline.weight(.medium))
         }
+    }
+
+    private func resendButton(_ number: String) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let wait = Int(codeSentAt.addingTimeInterval(resendWait).timeIntervalSince(context.date).rounded(.up))
+            Button {
+                Task { await sendCode(to: number) }
+            } label: {
+                // Tabular figures, so the countdown does not jitter as it ticks.
+                Text(wait > 0 ? "New code in \(wait) s" : "Send a new code").monospacedDigit()
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .disabled(wait > 0 || isWorking)
+        }
+    }
+
+    private var useAnotherNumber: some View {
+        Button {
+            withAnimation(reveal) {
+                codeSentTo = nil
+                code = ""
+                error = nil
+            }
+        } label: {
+            Text("Use another number").frame(maxWidth: .infinity, minHeight: 44)
+        }
+    }
+
+    /// An E.164 number as the user typed it: "+1 415 555 0100".
+    private func shown(_ number: String) -> String {
+        guard let split = PhoneNumber.split(number, near: region),
+              let code = PhoneNumber.codes[split.region] else { return number }
+        return "+\(code) \(PhoneNumber.formatted(split.national, region: split.region))"
     }
 
     /// A labelled text field, 52 pt high. The label above it is for the eye; VoiceOver reads the field's title.
