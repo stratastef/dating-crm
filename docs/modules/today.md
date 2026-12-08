@@ -22,7 +22,7 @@ The first screen (ADR 0005): what the user has to do, by time. All in `app/today
 
 ## On the phone
 
-`TodayView` opens on the review count, large in the accent color, over a `MeshGradient` color field that runs under the status bar and scrolls away with the content. The field is full at 3 or more waiting items, softer at 1 or 2, and gone at 0. The count rolls (`contentTransition(.numericText())`); with Reduce Motion or Low Power Mode on (`motionReduced`), it fades and the field is hidden. Tapping the count opens Review.
+`TodayView` opens on the review count, large in the accent color, over a `MeshGradient` color field that runs under the status bar and scrolls away with the content. The field is full at 3 or more waiting items, softer at 1 or 2, and gone at 0. The count rolls (`contentTransition(.numericText())`). Each time the app opens (once the splash has gone, and on each return from the background, which also reloads), the count rolls up from 0 a step every 85 ms, every number up to 12 and then 12 even steps (`CountUp.steps(to:)`), with a soft tap (`.count`) on each step; meanwhile the field swells and its middle drifts for 1.8 s, then settles. A tab switch back to Today does not roll it again, and a reload that changes the count plays no haptic. VoiceOver reads the real count throughout. With Reduce Motion or Low Power Mode on (`motionReduced`), the count shows at once and fades, the field is hidden, and nothing plays. Tapping the count opens Review.
 
 Under the count, "Finish setup" says how many setup steps are left while `setup` is not null; it opens setup on those steps, and its `xmark` hides it, with Undo in a toast (see "Setup"). Below it come the three groups, each with a count in its header; Overdue's header is in the accent color. A row is the card's face, the name ("Date with Ada" for a date), what to do, and the time: the date's time, the due day ("2 days late" in the accent color), how long a Stalled chat has been quiet, or the day of the date to rate. A row opens its card; a date to rate opens the rating sheet. With all three groups empty, Today says "Nothing for today" in New York. Pull to refresh; the screen reloads each time it appears. Each load sets the Review tab's badge to the review count.
 
@@ -30,5 +30,5 @@ Under the count, "Finish setup" says how many setup steps are left while `setup`
 
 ## Limits
 
-- The color field is still: its warmth follows the count, but it does not drift.
-- Seen on screen in light, dark, at the largest accessibility size and empty (`docs/design/screenshots/redesign/t54-*`). Not seen: the count rolling, Reduce Motion, the rating sheet and opening a card from a row (no taps in the simulator checks), and VoiceOver.
+- The color field drifts only as the count rolls up on an open; otherwise it is still, its warmth following the count.
+- Seen on screen in light, dark, at the largest accessibility size and empty (`docs/design/screenshots/redesign/t54-*`). Not seen: the count rolling up on open, the field drifting, Reduce Motion, the rating sheet and opening a card from a row (no taps in the simulator checks), and VoiceOver.

@@ -79,7 +79,7 @@ struct CardDetailView: View {
         // On the whole card, not the Details tab: switching to Chat keeps the debounce, leaving saves at once.
         .autosave(Edits(card), saved: Edits(saved)) { await save($0) }
         .task { await load() }
-        .sensoryFeedback(.alert, trigger: handoverFired)
+        .haptic(.alert, trigger: handoverFired)
     }
 
     private static let headerHeight: CGFloat = 340

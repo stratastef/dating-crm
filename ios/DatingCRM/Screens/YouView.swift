@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The user's own things, opening with the Dashboard headline: autopilot controls, preferences, connected apps, calendar,
-/// profile (photos, bios and prompts, voice), notifications, privacy, the activity log, find and purge, and Sign out.
+/// profile (photos, bios and prompts, voice), notifications, the Haptics switch, privacy, the activity log, find and
+/// purge, and Sign out.
 struct YouView: View {
     let client: APIClient
     let signOut: () async throws -> Void
@@ -10,6 +11,8 @@ struct YouView: View {
     @State private var signOutError: String?
     // Until it loads, or if it fails, the row reads "Dashboard"; the Dashboard screen shows the error.
     @State private var dashboard: Dashboard?
+    /// The Haptics switch (`HapticsSetting`): kept on this phone only.
+    @AppStorage(HapticsSetting.key) private var haptics = true
 
     // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`).
     @State private var opened = ProcessInfo.processInfo.environment["DCRM_OPEN"]
@@ -35,6 +38,7 @@ struct YouView: View {
             }
             Section {
                 NavigationLink("Notifications") { NotificationsView(client: client) }
+                Toggle("Haptics", isOn: $haptics)
                 NavigationLink("Privacy") { PrivacyView(client: client) }
                 NavigationLink("Activity log") { ActivityLogView(client: client) }
                 NavigationLink("Find and purge") { PurgeView(client: client) }

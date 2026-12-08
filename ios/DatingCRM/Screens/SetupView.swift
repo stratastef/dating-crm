@@ -60,7 +60,7 @@ struct SetupView: View {
                     }
                 }
             }
-            .sensoryFeedback(.tick, trigger: autonomyPicks)
+            .haptic(.tick, trigger: autonomyPicks)
             .navigationTitle("Swipe and autonomy")
             .task { await loadAutonomy() }
         }

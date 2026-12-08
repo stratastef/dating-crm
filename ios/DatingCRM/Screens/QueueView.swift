@@ -75,7 +75,7 @@ struct QueueView: View {
         .toast($toast)
         .haptic(haptic)
         // The user cleared the last waiting item: Today's count is at zero.
-        .sensoryFeedback(.done, trigger: review.cleared)
+        .haptic(.done, trigger: review.cleared)
     }
 }
 
@@ -425,7 +425,7 @@ private struct PaidItemCard: View {
                 CandidateProfile(client: client, candidateID: candidateID)
             }
         }
-        .sensoryFeedback(.thud, trigger: approvals)
+        .haptic(.thud, trigger: approvals)
     }
 
     private func answer(approve: Bool) {

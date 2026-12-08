@@ -43,7 +43,7 @@ struct RatingPicker: View {
                 }
                 .accessibilityLabel("\(value), \(Self.anchors[value] ?? "")\(value >= 4 ? ", good date" : "")")
                 .accessibilityAddTraits(rating == value ? .isSelected : [])
-                .sensoryFeedback(.tick, trigger: taps[value])
+                .haptic(.tick, trigger: taps[value])
             }
         } header: {
             Text(title).foregroundStyle(Color.primary)
