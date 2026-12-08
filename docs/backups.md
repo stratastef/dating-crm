@@ -25,24 +25,18 @@ ls -lh backups/
 
 ## Off-box copy
 
-A backup that lives only on the VPS is lost with the VPS. When `.env` (that is, the `PRODUCTION_ENV` secret) has `RCLONE_CONFIG_OFFSITE_*` variables, each run also copies its two files to that rclone remote with the `rclone/rclone` image, and deletes remote files older than 30 days (`BACKUP_OFFSITE_KEEP_DAYS`). Only the `RCLONE_*` lines of `.env` reach the rclone container.
-
-Use an `rclone` crypt remote over an S3 bucket, so the provider only sees encrypted files. For a Cloudflare R2 bucket named `goodhour-backups`:
+A backup that lives only on the VPS is lost with the VPS. Each run also copies its two files to the Cloudflare R2 bucket `goodhour-backups`, encrypted with rclone crypt (names and contents) before they leave the server, and deletes copies there older than 30 days (`BACKUP_OFFSITE_KEEP_DAYS`). It runs only when `.env` has the lines below. They come from the GitHub secret `BACKUP_OFFSITE`, which the deploy job appends to `.env`:
 
 ```sh
-# Bucket credentials: R2 > Manage API tokens > Object Read & Write, scoped to the bucket.
-RCLONE_CONFIG_R2_TYPE=s3
-RCLONE_CONFIG_R2_PROVIDER=Cloudflare
-RCLONE_CONFIG_R2_ACCESS_KEY_ID=
-RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=
-RCLONE_CONFIG_R2_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
-RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
-# Encrypts names and contents. Passwords are `rclone obscure <password>` output.
-# Keep the plain passwords in your password manager: without them the copies cannot be read.
-RCLONE_CONFIG_OFFSITE_TYPE=crypt
-RCLONE_CONFIG_OFFSITE_REMOTE=r2:goodhour-backups
-RCLONE_CONFIG_OFFSITE_PASSWORD=
-RCLONE_CONFIG_OFFSITE_PASSWORD2=
+# R2 > Manage API tokens: an Account API token with Object Read & Write on goodhour-backups only.
+BACKUP_R2_ACCESS_KEY_ID=
+BACKUP_R2_SECRET_ACCESS_KEY=
+BACKUP_R2_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+BACKUP_R2_BUCKET=goodhour-backups
+# Encryption password and salt: any long random strings (openssl rand -hex 32).
+# Keep both in your password manager: without them the copies cannot be read.
+BACKUP_PASSWORD=
+BACKUP_SALT=
 ```
 
 ## Restore
@@ -68,4 +62,4 @@ docker compose run --rm --no-deps -T api sh -c 'rm -rf /data/photos/* && tar xzf
 docker compose start api worker
 ```
 
-From the off-box copy: `docker run --rm --env-file <(grep '^RCLONE_' .env) -v "$PWD/restored:/out" rclone/rclone:1 copy offsite: /out --include '*-<time>.*'`, then restore as above.
+From the off-box copy: build the same rclone variables the script writes (see the off-box section of `deploy/backup.sh`) into a file, then `docker run --rm --env-file <that file> -v "$PWD/restored:/out" rclone/rclone:1 copy offsite: /out --include '*-<time>.*'`, and restore as above.

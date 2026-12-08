@@ -85,10 +85,11 @@ jobs:
       - name: Start the new image on the VPS
         env:
           PRODUCTION_ENV: ${{ secrets.PRODUCTION_ENV }}
+          BACKUP_OFFSITE: ${{ secrets.BACKUP_OFFSITE }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           scp compose.yaml compose.prod.yaml deploy/backup.sh "$VPS:/opt/dating-crm/"
-          { printf '%s\n' "$PRODUCTION_ENV"; echo "COMPOSE_FILE=compose.yaml:compose.prod.yaml"; echo "IMAGE_TAG=$GITHUB_SHA"; } \
+          { printf '%s\n' "$PRODUCTION_ENV" "$BACKUP_OFFSITE"; echo "COMPOSE_FILE=compose.yaml:compose.prod.yaml"; echo "IMAGE_TAG=$GITHUB_SHA"; } \
             | ssh "$VPS" 'umask 077 && cat > /opt/dating-crm/.env'
           # The job token is valid only while this job runs; log out so it is not left on the VPS.
           echo "$GHCR_TOKEN" | ssh "$VPS" "docker login ghcr.io -u $GITHUB_ACTOR --password-stdin >/dev/null && cd /opt/dating-crm && docker compose pull --quiet; status=\$?; docker logout ghcr.io >/dev/null; exit \$status"

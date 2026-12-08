@@ -43,15 +43,30 @@ restored_tables=$(docker exec "$test_db" psql -U app -d app -Atc "$count_tables"
 restored_rev=$(docker exec "$test_db" psql -U app -d app -Atc "select version_num from alembic_version")
 log "restore test ok: $restored_tables tables, alembic $restored_rev"
 
-# Off-box copy, only when RCLONE_CONFIG_OFFSITE_* variables are in .env (docs/backups.md).
-if grep -q '^RCLONE_CONFIG_OFFSITE_TYPE=' .env 2>/dev/null; then
+# Off-box copy to an encrypted rclone crypt remote over the R2 bucket, only when .env has the
+# BACKUP_R2_* and BACKUP_PASSWORD lines (the BACKUP_OFFSITE secret; docs/backups.md).
+env_value() { grep -m1 "^$1=" .env 2>/dev/null | cut -d= -f2- || true; }
+if [ -n "$(env_value BACKUP_R2_ACCESS_KEY_ID)" ]; then
   log "copying off the box"
+  rclone_image=rclone/rclone:1
   envfile=$(mktemp); trap 'cleanup; rm -f "$envfile"' EXIT
-  grep '^RCLONE_' .env > "$envfile"
-  docker run --rm --env-file "$envfile" -v "$DIR:/backups:ro" rclone/rclone:1 \
-    copy /backups offsite: --include "*-$ts.*" --no-traverse
-  docker run --rm --env-file "$envfile" rclone/rclone:1 \
-    delete offsite: --min-age "${BACKUP_OFFSITE_KEEP_DAYS:-30}d"
+  {
+    echo "RCLONE_CONFIG_R2_TYPE=s3"
+    echo "RCLONE_CONFIG_R2_PROVIDER=Cloudflare"
+    echo "RCLONE_CONFIG_R2_ACCESS_KEY_ID=$(env_value BACKUP_R2_ACCESS_KEY_ID)"
+    echo "RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=$(env_value BACKUP_R2_SECRET_ACCESS_KEY)"
+    echo "RCLONE_CONFIG_R2_ENDPOINT=$(env_value BACKUP_R2_ENDPOINT)"
+    echo "RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true"
+    echo "RCLONE_CONFIG_OFFSITE_TYPE=crypt"
+    echo "RCLONE_CONFIG_OFFSITE_REMOTE=r2:$(env_value BACKUP_R2_BUCKET)"
+    echo "RCLONE_CONFIG_OFFSITE_PASSWORD=$(docker run --rm "$rclone_image" obscure "$(env_value BACKUP_PASSWORD)")"
+    echo "RCLONE_CONFIG_OFFSITE_PASSWORD2=$(docker run --rm "$rclone_image" obscure "$(env_value BACKUP_SALT)")"
+  } > "$envfile"
+  docker run --rm --env-file "$envfile" -v "$DIR:/backups:ro" "$rclone_image" \
+    copy /backups offsite: --include "*-$ts.*" --no-traverse --retries 3 --contimeout 30s -q
+  docker run --rm --env-file "$envfile" "$rclone_image" \
+    delete offsite: --min-age "${BACKUP_OFFSITE_KEEP_DAYS:-30}d" -q
+  log "off-box copy ok"
 fi
 
 log "pruning local backups older than $KEEP_DAYS days"
