@@ -174,7 +174,7 @@ struct GreetingRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, Space.s)
-        .padding(.bottom, Space.l)  // with the row gap, 24 pt to the count: the header, then the news
+        // No bottom padding: the list's row spacing alone leaves about 48 pt to the count, as below it.
         .accessibilityElement(children: .combine)
     }
 }
