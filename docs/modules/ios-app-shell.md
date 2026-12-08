@@ -8,7 +8,7 @@ The signed-in app is `MainTabView` (`ios/DatingCRM/Screens/MainTabView.swift`): 
 | Review | `QueueView`: the review queue as faces in glass (see "Review queue", On the phone). The tab's badge is the review count from Today's last load. |
 | Pipeline | `PipelineView`: `GET /pipeline` grouped by who acts next (see "Pipeline", On the phone). A tapped push switches to this tab and opens the card. Search (minimized to a toolbar button) filters the loaded cards by name and opens every group; the plus button opens `NewCardSheet` to add a card by hand. |
 | Swipe | `SwipeView`: the Off state, one at a time or the list, as the Swipe layout says (see "Swipe copilot", On the phone) |
-| You | `YouView`: the Dashboard headline (`DashboardHeadline`, links to `DashboardView`), Autopilot (`AutopilotView`), Preferences, Swipe layout (`SwipeLayoutSection`), Connected apps (`ConnectedAppsView`), Calendar (`CalendarView`), Profile (Photos, Bios and prompts, Voice), Settings (Notifications `NotificationsView`, Privacy `PrivacyView`, Activity log `ActivityLogView`, Find and purge `PurgeView`), Help (Replay the tour, see "Guided tour"), Sign out, which asks first. If `POST /sign-out` fails, the phone stays signed in and an `ErrorRow` under Sign out says so (tap to try again) |
+| You | `YouView`, inset grouped like iOS Settings. On top, the profile row: the lead photo, the dating apps the user is on as dots (`AppDot`), and how many ideas Goodhour has for the profile; it opens `YourProfileView`. Then two tiles: Autopilot's state (`YouSummary.autopilot`, opens `AutopilotView`) and this week's good dates per hour (opens `DashboardView`). Then the groups, each row an icon, a title and its current value (`SettingsLabel`): How Goodhour works for you (Autopilot, What you want `PreferencesView`, Swipe layout `SwipeLayoutSection`), Connections (Connected apps `ConnectedAppsView`, with a dot when one broke; Calendar `CalendarView`), Settings (Notifications `NotificationsView`, Privacy `PrivacyView`, Haptics), Your data (Activity log `ActivityLogView`, Find and purge `PurgeView`), Help (Replay the tour, see "Guided tour"), Sign out, which asks first. If `POST /sign-out` fails, the phone stays signed in and an `ErrorRow` under Sign out says so (tap to try again). `YourProfileView` is the user's own profile as a match sees it: the lead photo large, up to three ideas (`YouSummary.ideas`: add or rank photos, an edit on offer, the voice questions, a missing bio for an app the user is on), the photos in order, the accepted bio and prompt answers per app, and the voice questionnaire's progress, each with Edit (`PhotosView`, `BiosView`, `VoiceView`) |
 
 ## Look (ADR 0009, `docs/design/mockups/a3-combined.html`)
 
@@ -30,6 +30,7 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `PlannedRing(draft:)` | `PlannedRing.swift` | A planned send's `Ring`, draining from `Draft.createdAt` to `Draft.sendAt`, redrawn every second by `TimelineView`. With motion reduced it stays where it was drawn. `PlannedRing.left(from:to:now:)` is the share left. |
 | `Held(after:) { action }` | `Held.swift` | Runs the action after 5 seconds unless `undo()` comes first; `undo()` is false once it started. Pair it with a toast's Undo for what the server cannot take back (a swipe). |
 | `SwipeLayoutSection(client:)` | `SwipeLayoutSection.swift` | The Swipe layout choice as one list section that loads and saves itself. Under You and in the setup step. |
+| `SettingsLabel(title:symbol:value:attention:)`, `SettingsIcon(symbol:)`, `AppDot(state:)` | `SettingsRow.swift` | A settings row's label as iOS Settings draws it: an SF Symbol on a 30 pt rounded square, the title, then the current value in grey, or an accent dot when it waits on the user. Use it as a `NavigationLink` or `Toggle` label in an inset grouped list. `AppDot` is a dating app's state: green while connected, the accent when broken. You, Autopilot and Connected apps use them. |
 | `RelativeTime.since/day/due/around`, `TimeAgoText` | `RelativeTime.swift` | "10m", "4d", "Today", "Sat", "2 days late"; the year only when it is not this year. `around` is a send time: "around 20:15", "tomorrow around 07:05". |
 | `Avatar(name:photo:size:)` | `Avatar.swift` | The photo at 48 pt (`size` for smaller, such as 32 pt in a navigation bar), a shimmering skeleton circle while it loads, or the monogram in New York on the soft accent (no photo, or it failed). Puts the row's separator 14 pt past itself. |
 | `Inset { … }` | `Inset.swift` | A solid surface inside a glass plate or the composer, where grey text and the AI marker stay at 4.5:1. |
@@ -93,7 +94,7 @@ Both follow `docs/brand/motion-and-haptics.md`.
 | A rating step, an autonomy level | tick | `RatingPicker`, `AutopilotView`, setup |
 | Rate a date 4 or 5 / 1 to 3 | hour / tap | `DateRatingSheet` |
 | A date set: the user picks Date set, or a reload of the open card shows it | hour | `CardDetailView` |
-| A pause on / off, Resume | thud / press | `AutopilotView` (Pause all and each app), `StatusStrip` |
+| A pause on / off, Resume | thud / press | `AutopilotView` (the Autopilot switch and each app's), `StatusStrip` |
 | Approve a paid item | thud | Review, Swipe's Super Like |
 | The strip starts to say the AI budget is reached or a connector signed out | fail | `StatusStrip`, not on the first load |
 
@@ -118,7 +119,7 @@ Every `Card` carries its card summary (see "Cards and messages"): `stageChangedA
 
 ## Simulator checks
 
-Besides the Debug sign-in (`DCRM_SERVER`, `DCRM_TOKEN`) and `DCRM_TAB`, `DCRM_OPEN=voice`, `dashboard`, `autopilot`, `preferences`, `connected-apps`, `calendar`, `swipe-layout`, `photos`, `bios`, `notifications`, `privacy`, `activity-log` or `purge` pushes that screen under You on launch: `SIMCTL_CHILD_DCRM_TAB=you SIMCTL_CHILD_DCRM_OPEN=voice xcrun simctl launch …`. `DCRM_CARD=7` with `DCRM_TAB=pipeline` opens that card on launch. `DCRM_SETUP=1` opens setup instead of the tabs, or on one step with its name (`DCRM_SETUP=voice`; see "Setup").
+Besides the Debug sign-in (`DCRM_SERVER`, `DCRM_TOKEN`) and `DCRM_TAB`, `DCRM_OPEN=voice`, `dashboard`, `autopilot`, `profile`, `preferences`, `connected-apps`, `calendar`, `swipe-layout`, `photos`, `bios`, `notifications`, `privacy`, `activity-log` or `purge` pushes that screen under You on launch: `SIMCTL_CHILD_DCRM_TAB=you SIMCTL_CHILD_DCRM_OPEN=voice xcrun simctl launch …`. `DCRM_CARD=7` with `DCRM_TAB=pipeline` opens that card on launch. `DCRM_SETUP=1` opens setup instead of the tabs, or on one step with its name (`DCRM_SETUP=voice`; see "Setup").
 
 ## Limits
 

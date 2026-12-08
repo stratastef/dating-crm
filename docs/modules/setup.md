@@ -29,7 +29,7 @@ Each step reads the route or helper that owns it (`sync.connected_apps`, `calend
 
 **Finish setup on Today.** Under the review count, a row says "Finish setup" and "3 steps left". It opens `SetupView` full screen on the steps left; Today reloads when it closes. The `xmark` button (44 pt, "Hide Finish setup") calls `client.setSetupDismissed(true)` and shows a toast with Undo.
 
-**Under You.** Every step stays reachable: Connected apps, Calendar, Voice (Profile), Preferences, Swipe layout, and the autonomy levels under Autopilot.
+**Under You.** Every step stays reachable: Connected apps, Calendar, Voice (Your profile), What you want (Preferences), Swipe layout, and the autonomy levels under Autopilot.
 
 `APIClient`: `setup() -> [SetupStep]` (`step: SetupStep.Step`, `done`), `setSetupDismissed(_:)`; `Today.setup: SetupSummary?` (`stepsLeft`). Tests: `SetupTests`.
 

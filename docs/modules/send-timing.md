@@ -24,5 +24,5 @@ All in `app/timing.py` (ADR 0008). Every draft has a **send time** (`drafts.send
 ## On the phone
 
 - **The card's planned send** docks in the composer (see "Cards and messages", On the phone), and its Pipeline row has the same `PlannedRing`. Screenshots: `t72-card-*.png`, `t72-pipeline-*.png`.
-- **Night window:** a section of `AutopilotView` under Pause, two hour pickers (From, Until) loaded with `client.settings()` and saved together with `client.setNightWindow(start:end:)` (`UserSettings.nightWindowStart/End`, hours 0–23). Screenshots: `t71-autopilot-*.png`.
+- **Night window:** Autopilot > Quiet hours (`AutopilotView`), two hour pickers (From, Until) loaded with `client.settings()` and saved together with `client.setNightWindow(start:end:)` (`UserSettings.nightWindowStart/End`, hours 0–23). Screenshots: `t71-autopilot-*.png`.
 - `Draft.sendAt` and `Draft.timingReason` are optional, so drafts from an older server decode.
