@@ -12,6 +12,7 @@ struct YouView: View {
     @State private var signOutError: String?
     // Until it loads, the row is the headline's skeleton, so the list does not jump when it comes in.
     @State private var dashboard: Dashboard?
+    @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
 
     // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`).
     @State private var opened = ProcessInfo.processInfo.environment["DCRM_OPEN"]
@@ -30,6 +31,7 @@ struct YouView: View {
                 }
             }
             NavigationLink("Autopilot") { AutopilotView(client: client) }
+                .tourSpotlight(.you)
             NavigationLink("Preferences") { PreferencesView(client: client) }
             NavigationLink("Swipe layout") { swipeLayout }
             NavigationLink("Connected apps") { ConnectedAppsView(client: client) }
@@ -48,6 +50,12 @@ struct YouView: View {
                 NavigationLink("Find and purge") { PurgeView(client: client) }
             } header: {
                 Text("Settings").foregroundStyle(Color.primary)
+            }
+            Section {
+                // `MainTabView` shows the tour again, from Today.
+                Button("Replay the tour") { tourSeen = false }
+            } header: {
+                Text("Help").foregroundStyle(Color.primary)
             }
             Section {
                 Button("Sign out") { confirmsSignOut = true }

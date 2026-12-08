@@ -23,6 +23,7 @@ struct TodayView: View {
         NavigationStack(path: $path) {
             List {
                 Counter(review: today?.review ?? ReviewSummary(), action: openReview)
+                    .tourSpotlight(.today)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 if let setup = today?.setup {

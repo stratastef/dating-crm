@@ -78,6 +78,7 @@ struct SwipeView: View {
             NavigationLink("Open Autopilot") { AutopilotView(client: client) }
                 .buttonStyle(.primaryCapsule)
                 .fontDesign(.default)
+                .tourSpotlight(.swipe)
         }
         .fontDesign(.serif)
     }
@@ -93,6 +94,7 @@ struct SwipeView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondaryText)
                     CandidateCard(candidate: candidate, open: { profile = candidate }, answer: answer)
+                        .tourSpotlight(.swipe)
                 } else if loaded {
                     empty
                 }

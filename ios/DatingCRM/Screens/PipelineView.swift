@@ -30,6 +30,7 @@ struct PipelineView: View {
                     switch row {
                     case .header(let group, let count):
                         header(group, count: count)
+                            .tourSpotlight(.pipeline, active: group.group == groups.first?.group)
                     case .card(let card, _):
                         NavigationLink(value: card) {
                             CardRow(card: card) { PipelineStatus(card: card) { rating = card } }

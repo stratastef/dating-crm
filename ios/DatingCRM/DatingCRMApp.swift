@@ -31,6 +31,8 @@ struct DatingCRMApp: App {
                 }
             }
             .environment(\.todayLoaded) { todayLoaded = true }
+            // The guided tour starts once the splash has gone, never underneath it.
+            .environment(\.tourHeld, splash)
             .overlay {
                 if splash {
                     // Only the tabs open on Today, whose data the splash waits for.
