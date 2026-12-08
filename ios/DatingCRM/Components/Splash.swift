@@ -87,15 +87,15 @@ struct Splash: View {
     }
 
     /// How much longer the splash stays, `elapsed` after it showed: until the whole animation has played and the
-    /// finished wordmark has held for 1 s (2.08 s), and Today is ready, and never past that. Leaving any earlier cut
+    /// finished wordmark has held for 600 ms (1.68 s), and Today is ready, and never past that. Leaving any earlier cut
     /// the wordmark off before it read as finished.
     /// With motion reduced (Reduce Motion or Low Power Mode) the finished mark still holds for 600 ms: leaving at once
     /// read as a flicker. A slower load shows Today's own loading state instead, so the splash never makes anyone wait
     /// long.
     static func wait(ready: Bool, reduced: Bool, elapsed: Duration) -> Duration {
-        // With motion reduced the mark has been seen; otherwise the wordmark rose by 1080 ms and has held 1 s.
-        let played: Duration = .milliseconds(reduced ? 600 : 2080)
-        let end: Duration = .milliseconds(2080)
+        // With motion reduced the mark has been seen; otherwise the wordmark rose by 1080 ms and has held 600 ms.
+        let played: Duration = .milliseconds(reduced ? 600 : 1680)
+        let end: Duration = .milliseconds(1680)
         return max(min(ready ? max(elapsed, played) : end, end) - elapsed, .zero)
     }
 }
