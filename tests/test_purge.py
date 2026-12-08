@@ -1,6 +1,6 @@
 from sqlalchemy import text
 
-from app import calendar
+from app import calendar, lookalikes, moments
 from app.audit import record_action
 from tests.test_calendar import NINE, SEVEN, connect
 from tests.test_drafts import drafted, write_profile
@@ -113,7 +113,8 @@ def test_no_row_for_a_purged_person_remains_in_any_table(app, client, llm, gcal)
     client.post(f"/cards/{card_id}/messages", json={"sender": "me", "body": "hi quixote"})
     client.post(f"/cards/{card_id}/photos", json={"url": "https://example.com/quixote.jpg"})
     read(client, llm, card_id, [inference("interests", "quixote: climbing")])
-    llm.reply = drafted("quixote, saturday?")
+    assert client.post("/past-chats/from-cards", json={"card_ids": [card_id]}).status_code == 201
+    llm.reply = drafted("quixote, saturday?", persona="playful", persona_reason="quixote jokes back")
     assert client.post(f"/cards/{card_id}/drafts").status_code == 201
     connect(client, app)
 
@@ -131,6 +132,8 @@ def test_no_row_for_a_purged_person_remains_in_any_table(app, client, llm, gcal)
         record_action(
             connection, user_id, type="message", app="tinder", target="match:quixote-771", trigger="chat autopilot"
         )
+        moments.rebuild(connection, user_id, card_id=card_id)  # what the `card_moments` job does
+        lookalikes.build_vibe(connection, user_id, {"card_id": card_id})  # what the `match_vibe` job does
         calendar.hold_slot(connection, user_id, card_id, SEVEN, NINE, trigger="chat autopilot: proposed a time")
         calendar.hold_slot(connection, user_id, card_id, NINE, NINE + (NINE - SEVEN), trigger="chat autopilot")
         calendar.confirm_date(connection, user_id, card_id, trigger="match agreed", start=SEVEN)
