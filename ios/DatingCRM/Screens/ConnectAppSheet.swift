@@ -131,7 +131,14 @@ struct ConnectAppSheet: View {
         }
         // The server syncs at once. If Tinder refuses the server, say so here rather than closing on a
         // connection that is already broken.
-        if let refused = await firstSyncRefusal() {
+        if var refused = await firstSyncRefusal() {
+            if app == "tinder" {
+                // The first call the server's sync makes, from this phone: tells a refused server (its address)
+                // apart from a refused session.
+                let phone = await TinderTokenScript.status(
+                    of: "/v2/matches?count=60&message=0", token: token, headers: headers ?? [:])
+                refused += " From this phone, Tinder answers \(phone.map(String.init) ?? "nothing") to the same request."
+            }
             self.error = refused
             return
         }

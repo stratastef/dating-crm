@@ -287,7 +287,12 @@ enum TinderTokenScript {
 
     /// Tinder's HTTP status for the signed-in profile with this token: 200 means it is signed in. Nil: no answer.
     static func profileStatus(token: String, headers: [String: String]) async -> Int? {
-        var request = URLRequest(url: URL(string: "https://api.gotinder.com/v2/profile?include=user")!)
+        await status(of: "/v2/profile?include=user", token: token, headers: headers)
+    }
+
+    /// Tinder's HTTP status for a GET from this phone, with the token and headers. Nil: no answer.
+    static func status(of path: String, token: String, headers: [String: String]) async -> Int? {
+        var request = URLRequest(url: URL(string: "https://api.gotinder.com" + path)!)
         request.timeoutInterval = 15
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         request.setValue(token, forHTTPHeaderField: "X-Auth-Token")
