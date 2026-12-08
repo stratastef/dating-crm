@@ -135,8 +135,7 @@ struct ConnectAppSheet: View {
             if app == "tinder" {
                 // The first call the server's sync makes, from this phone: tells a refused server (its address)
                 // apart from a refused session.
-                let phone = await TinderTokenScript.status(
-                    of: "/v2/matches?count=60&message=0", token: token, headers: headers ?? [:])
+                let phone = await TinderTokenScript.matchesStatus(token: token, headers: headers ?? [:])
                 refused += " From this phone, Tinder answers \(phone.map(String.init) ?? "nothing") to the same request."
             }
             self.error = refused

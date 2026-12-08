@@ -91,7 +91,7 @@ private struct TinderWebView: UIViewRepresentable {
         let parent: TinderWebView
         weak var container: UIView?
         private var delivered = false
-        private var tried: Set<String> = []
+        private var checking: Set<TinderTokenScript.Found> = []
 
         init(_ parent: TinderWebView) { self.parent = parent }
 
@@ -107,28 +107,32 @@ private struct TinderWebView: UIViewRepresentable {
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard !delivered, let found = TinderTokenScript.parse(message.body), !tried.contains(found.token) else { return }
-            tried.insert(found.token)
-            Task { await check(found) }
+            guard !delivered, let found = TinderTokenScript.parse(message.body), !checking.contains(found) else { return }
+            checking.insert(found)
+            Task {
+                await check(found)
+                checking.remove(found)
+            }
         }
 
-        /// Hands the token over only once Tinder accepts it: first alone, as the server's sync sends it, then with
-        /// tinder.com's other headers. A token Tinder refuses (one from before sign-in) is skipped.
+        /// Hands the token over only once Tinder lists matches with it, the server's first call: first alone, as
+        /// the server sends it, then with tinder.com's other headers. A token Tinder refuses (one from before
+        /// sign-in ends, which can already read the profile) is skipped, and checked again when it shows up again.
         private func check(_ found: TinderTokenScript.Found) async {
-            var status = await TinderTokenScript.profileStatus(token: found.token, headers: [:])
+            var status = await TinderTokenScript.matchesStatus(token: found.token, headers: [:])
             if status == 200 {
                 deliver(found.token, nil)
                 return
             }
             if !found.headers.isEmpty {
-                status = await TinderTokenScript.profileStatus(token: found.token, headers: found.headers)
+                status = await TinderTokenScript.matchesStatus(token: found.token, headers: found.headers)
                 if status == 200 {
                     deliver(found.token, found.headers)
                     return
                 }
             }
             if !delivered {
-                parent.note = "Tinder refused that session (\(status.map(String.init) ?? "no answer")). Finish signing in, or tap Cancel and paste a token instead."
+                parent.note = "Waiting for Tinder to finish signing you in (it answered \(status.map(String.init) ?? "nothing") so far). If you're already in, tap Cancel and paste a token instead."
             }
         }
 
@@ -182,7 +186,7 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
 
 /// The script that finds the session token on tinder.com, the check of what it posts, and the check with Tinder.
 enum TinderTokenScript {
-    struct Found: Equatable {
+    struct Found: Hashable {
         let token: String
         let headers: [String: String]
     }
@@ -193,9 +197,11 @@ enum TinderTokenScript {
       var sent = {};
       function post(token, headers) {
         if (typeof token !== 'string' || token.length < 16) return;
+        // The same token again at most every 5 s: one refused mid-sign-in may be accepted once sign-in ends.
         var key = token + JSON.stringify(headers || {});
-        if (sent[key]) return;
-        sent[key] = true;
+        var now = Date.now();
+        if (sent[key] && now - sent[key] < 5000) return;
+        sent[key] = now;
         try {
           window.webkit.messageHandlers.\(TinderWebView.handlerName).postMessage({ token: token, headers: headers || {} });
         } catch (e) {}
@@ -285,9 +291,12 @@ enum TinderTokenScript {
         return Found(token: token, headers: headers.filter { $0.key != "x-auth-token" })
     }
 
-    /// Tinder's HTTP status for the signed-in profile with this token: 200 means it is signed in. Nil: no answer.
-    static func profileStatus(token: String, headers: [String: String]) async -> Int? {
-        await status(of: "/v2/profile?include=user", token: token, headers: headers)
+    /// The server sync's first call, from this phone. 200 means the session can sync.
+    static let matchesPath = "/v2/matches?count=60&message=0"
+
+    /// Tinder's HTTP status for listing matches with this token: 200 means it is fully signed in. Nil: no answer.
+    static func matchesStatus(token: String, headers: [String: String]) async -> Int? {
+        await status(of: matchesPath, token: token, headers: headers)
     }
 
     /// Tinder's HTTP status for a GET from this phone, with the token and headers. Nil: no answer.
