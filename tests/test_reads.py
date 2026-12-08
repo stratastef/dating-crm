@@ -214,7 +214,7 @@ def test_an_unlabelled_protected_guess_is_kept_only_while_the_user_is_opted_in(c
 
 
 def test_no_inference_is_stored_when_the_independent_check_cannot_be_asked(client, llm, monkeypatch):
-    def down(sentence, check, subject=""):
+    def down(questions):
         raise JevUnavailable("down")
 
     monkeypatch.setattr("app.jev.ask", down)

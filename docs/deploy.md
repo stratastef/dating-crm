@@ -67,10 +67,8 @@ The VPS also runs the `vmte` project (`/opt/vmte`, deployed by another developer
   # Until Twilio works (#50): your own number(s) sign in with this code, nothing is texted. Remove when SMS works.
   SIGN_IN_FIXED_CODE=
   SIGN_IN_FIXED_CODE_PHONES=
-  JEV_BASE_URL=
-  JEV_API_KEY=
-  JEV_TOOL=
-  JEV_MODEL=
+  # Jev checks: a paid-tier key, since free-tier input may be read by Google's reviewers (docs/modules/jev-checks.md)
+  GEMINI_API_KEY=
   USER_TIMEZONE=
   ```
 

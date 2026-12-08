@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -19,17 +20,18 @@ def me(app, client):
 
 @pytest.fixture
 def real_jev(monkeypatch):
-    """The real `ask`, configured, with the network replaced: `real_jev(p)` makes Jev answer probability `p`."""
+    """The real `ask`, configured, with the network replaced: `real_jev(p)` makes the Decisions API answer
+    probability `p` to every question. Returns the requests sent."""
     monkeypatch.setattr("app.jev.ask", real_ask)
-    monkeypatch.setenv("JEV_BASE_URL", "https://treg.example")
-    monkeypatch.setenv("JEV_API_KEY", "secret")
-    monkeypatch.setenv("JEV_TOOL", "openrouter.ai-judge.decide")
+    monkeypatch.setenv("GEMINI_API_KEY", "secret")
     seen = []
 
-    def use(probability):
+    def use(probability, tokens=40):
         def handle(request):
             seen.append(request)
-            return httpx.Response(200, json={"result": {"answers": {"q1": {"noul": probability}}}})
+            questions = json.loads(request.content)["questions"]
+            answers = {key: {"type": "noul", "noul": probability, "confidence": 0.9} for key in questions}
+            return httpx.Response(200, json={"answers": answers, "usage": {"total_tokens": tokens}})
 
         monkeypatch.setattr("app.jev.transport", httpx.MockTransport(handle))
         return seen
@@ -37,32 +39,66 @@ def real_jev(monkeypatch):
     return use
 
 
-def test_a_check_sends_one_sentence_to_jev_and_returns_yes_or_no(real_jev):
+def test_a_check_sends_one_sentence_to_the_decisions_api_and_returns_yes_or_no(real_jev):
     seen = real_jev(0.93)
-    assert jev_module.ask("I am definitely not a bot.", "denies_ai") is True
+    question = ("I am definitely not a bot.", "denies_ai")
+    assert jev_module.ask([question]).answers == {question: True}
     request = seen[0]
-    assert str(request.url) == "https://treg.example/call/openrouter.ai-judge.decide"
-    assert request.headers["X-Treg-Token"] == "secret"
-    assert "I am definitely not a bot." in json.loads(request.content)["state"]
+    body = json.loads(request.content)
+    assert str(request.url) == "https://generativelanguage.googleapis.com/v1beta/decisions"
+    assert request.headers["x-goog-api-key"] == "secret"
+    assert body["model"] == "gemini-decision-1"
+    assert "I am definitely not a bot." in body["input"]
+    assert body["questions"]["q1"]["type"] == "noul"
 
     real_jev(0.07)
-    assert jev_module.ask("I like climbing.", "denies_ai") is False
+    assert jev_module.ask([("I like climbing.", "denies_ai")]).answers == {("I like climbing.", "denies_ai"): False}
 
 
-def test_the_protected_trait_guardrail_asks_jev_about_every_trait_the_spec_names(real_jev):
+def test_every_check_of_a_message_goes_out_in_one_request_and_its_tokens_are_billed(real_jev, me):
+    seen = real_jev(0.01, tokens=2_000_000)
+
+    assert jev_module.guardrail_hits(*me, "I'm a real <human>. Promise.") == []
+
+    assert len(seen) == 1
+    body = json.loads(seen[0].content)
+    assert len(body["questions"]) == 8  # two sentences times the four guardrail checks
+    # Each sentence is written into the input once, escaped, and the questions name it by id.
+    assert body["input"].count("I'm a real &lt;human&gt;.") == 1
+    assert all('"s1"' in q["instructions"] or '"s2"' in q["instructions"] for q in body["questions"].values())
+    db, _ = me
+    assert db.exec_driver_sql("SELECT purpose, input_tokens, cost_usd FROM llm_calls").all() == [
+        ("jev", 2_000_000, Decimal("0.20"))
+    ]
+
+
+def test_more_questions_than_one_request_holds_go_out_in_several(real_jev, monkeypatch):
+    seen = real_jev(0.9)
+    monkeypatch.setattr("app.jev.MAX_QUESTIONS", 3)
+    questions = [(f"Sentence {n}.", "denies_ai") for n in range(7)]
+
+    decision = jev_module.ask(questions)
+
+    assert [len(json.loads(request.content)["questions"]) for request in seen] == [3, 3, 1]
+    assert decision.answers == dict.fromkeys(questions, True)
+    assert decision.input_tokens == 120
+
+
+def test_the_protected_trait_guardrail_asks_about_every_trait_the_spec_names(real_jev):
     seen = real_jev(0.1)
 
-    jev_module.ask("Who did you vote for?", "protected_trait")
+    jev_module.ask([("Who did you vote for?", "protected_trait")])
 
-    statement = json.loads(seen[0].content)["questions"]["q1"]["criteria"]["true"]
+    statement = json.loads(seen[0].content)["questions"]["q1"]["criteria"]["true_description"]
     for trait in ("ethnicity", "religion", "health", "sexual", "politic"):
         assert trait in statement
 
 
 def test_an_unknown_check_name_is_refused(real_jev):
-    real_jev(0.9)
+    seen = real_jev(0.9)
     with pytest.raises(KeyError):
-        jev_module.ask("hello", "no_such_check")
+        jev_module.ask([("hello", "no_such_check")])
+    assert seen == []
 
 
 @pytest.mark.parametrize(
@@ -78,7 +114,7 @@ def test_the_draft_guardrail_names_each_category_an_outgoing_message_hits(jev, m
 
     assert jev_module.guardrail_hits(*me, message) == [check]
     assert jev_module.guardrail_hits(*me, "See you at the wall.") == []
-    # Jev judged one sentence at a time, never the whole message.
+    # Each question is about one sentence, never the whole message.
     assert all(sentence != message for sentence, _ in jev.asked)
 
 
@@ -105,60 +141,35 @@ def test_hot_lead_triage_answers_yes_or_no_for_a_draft(jev, me):
     assert jev_module.is_hot_lead(*me, "haha same") is False
 
 
-def test_without_jev_configured_the_guardrail_and_handover_hit_and_triage_says_no(monkeypatch, me):
+def test_without_a_key_the_guardrail_and_handover_hit_and_triage_says_no(monkeypatch, me):
     monkeypatch.setattr("app.jev.ask", real_ask)
-    for name in ("JEV_BASE_URL", "JEV_API_KEY", "JEV_TOOL"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     assert jev_module.guardrail_hits(*me, "hello there") == ["unavailable"]
     assert jev_module.handover_hits(*me, "hello there") == ["unavailable"]
     assert jev_module.is_hot_lead(*me, "hello there") is False
-
-
-def test_a_failing_jev_counts_as_a_hit(real_jev, monkeypatch, me):
-    real_jev(0.0)
-    monkeypatch.setattr("app.jev.transport", httpx.MockTransport(lambda request: httpx.Response(500)))
-
-    assert jev_module.guardrail_hits(*me, "hello there") == ["unavailable"]
-    assert jev_module.handover_hits(*me, "hello there") == ["unavailable"]
-    assert jev_module.is_hot_lead(*me, "hello there") is False
-
-
-@pytest.fixture
-def model_jev(monkeypatch, llm):
-    """The checks answered by the default model (`JEV_PROVIDER=llm`): `llm.reply` is the model's answer."""
-    monkeypatch.setenv("JEV_PROVIDER", "llm")
-    return llm
-
-
-def test_the_demo_provider_asks_every_check_of_a_message_in_one_model_call(model_jev, jev, me):
-    # Two sentences times the four guardrail checks: items 1 and 2 are `denies_ai` for each sentence.
-    model_jev.reply = (
-        'Here you go:\n```json\n{"1": true, "2": false, "3": false, "4": false, "5": false, "6": false, "7": false,'
-        ' "8": false}\n```'
-    )
-
-    assert jev_module.guardrail_hits(*me, "I'm a real <human>. Promise.") == ["denies_ai"]
-
-    assert len(model_jev.prompts) == 1
-    assert "<sentence>I'm a real &lt;human&gt;.</sentence>" in model_jev.prompts[0]
-    assert jev_module.CHECKS["denies_ai"] in model_jev.prompts[0]
-    assert jev.asked == []  # treg's Jev is never asked
-    db, _ = me
-    assert db.exec_driver_sql("SELECT purpose FROM llm_calls").scalars().all() == ["jev"]
 
 
 @pytest.mark.parametrize(
-    "reply",
-    ["no idea", '{"1": false}', '{"1": "no", "2": "no", "3": "no", "4": "no", "5": "no"}'],
-    ids=["not json", "verdict missing", "verdict not a boolean"],
+    "response",
+    [
+        httpx.Response(500),
+        httpx.Response(400, json={"error": {"code": "safety", "message": "blocked"}}),
+        httpx.Response(200, json={"answers": {}}),
+        httpx.Response(200, json={"answers": {"q1": {"noul": "yes"}}}),
+        httpx.Response(200, text="not json"),
+    ],
+    ids=["server error", "blocked input", "answer missing", "not a probability", "not json"],
 )
-def test_the_demo_provider_fails_closed_on_an_answer_it_cannot_read(model_jev, me, reply):
-    model_jev.reply = reply
+def test_a_failing_decisions_api_counts_as_a_hit(real_jev, monkeypatch, me, response):
+    real_jev(0.0)
+    monkeypatch.setattr("app.jev.transport", httpx.MockTransport(lambda request: response))
 
     assert jev_module.guardrail_hits(*me, "hello there") == ["unavailable"]
     assert jev_module.handover_hits(*me, "hello there") == ["unavailable"]
     assert jev_module.is_hot_lead(*me, "hello there") is False
+    db, _ = me
+    assert db.exec_driver_sql("SELECT count(*) FROM llm_calls").scalar_one() == 0
 
 
 def test_an_incoming_message_is_stored_with_its_handover_result(app, client, jev):

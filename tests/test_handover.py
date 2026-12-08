@@ -87,7 +87,7 @@ def test_the_chat_is_handed_over_without_suggestions_when_claude_or_jev_cannot_b
     client.put("/budget", json={"cap_usd": 50})
     no_jev = card(client, "Kim")
 
-    def unavailable(sentence, check):
+    def unavailable(questions):
         raise JevUnavailable("down")
 
     monkeypatch.setattr("app.jev.ask", unavailable)

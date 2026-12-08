@@ -22,11 +22,8 @@ x-app: &app
     GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
-    JEV_BASE_URL: ${JEV_BASE_URL:-}
-    JEV_API_KEY: ${JEV_API_KEY:-}
-    JEV_TOOL: ${JEV_TOOL:-}
-    JEV_MODEL: ${JEV_MODEL:-}
-    JEV_PROVIDER: ${JEV_PROVIDER:-} # llm: the checks ask the default model, for demos (docs/modules/jev-checks.md)
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-} # Jev checks; a paid-tier key for real match data (docs/modules/jev-checks.md)
+    GEMINI_DECISION_MODEL: ${GEMINI_DECISION_MODEL:-}
     USER_TIMEZONE: ${USER_TIMEZONE:-}
     PHOTOS_DIR: /data/photos
   volumes:

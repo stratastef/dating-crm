@@ -151,7 +151,7 @@ def test_swipes_are_bounded_per_run_and_per_day_by_a_user_setting_with_a_low_def
 def test_without_a_dealbreaker_check_no_profile_is_swiped_unattended(signed_in, tinder, autopilot, monkeypatch):
     signed_in.put("/autonomy/swipe", json={"level": "full_autopilot"})
 
-    def jev_is_down(sentence, check, subject=""):
+    def jev_is_down(questions):
         raise JevUnavailable("down")
 
     monkeypatch.setattr("app.jev.ask", jev_is_down)
