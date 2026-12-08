@@ -108,7 +108,7 @@ def test_a_returning_user_signs_in_with_the_code_texted_to_their_phone(app, acco
     assert device.post("/sign-in/code", json={"phone": PHONE}).status_code == 204
     [(to, body)] = sms.sent
     assert to == PHONE
-    assert "your Dating CRM code" in body
+    assert "your Goodhour code" in body
 
     signed_in = device.post("/sign-in", json={"phone": PHONE, "code": sms.code(PHONE)})
 
@@ -302,7 +302,7 @@ def test_a_sign_in_code_is_texted_through_twilio_from_the_dating_crm_sender(app,
     assert sent["url"] == "https://api.twilio.com/2010-04-01/Accounts/AC0123/Messages.json"
     assert sent["auth"] == ("AC0123", "auth-token")
     assert (sent["To"], sent["From"]) == (PHONE, "DatingCRM")
-    assert "is your Dating CRM code" in sent["Body"]
+    assert "is your Goodhour code" in sent["Body"]
     assert sign_in(device, twilio.code()).status_code == 200
 
 
@@ -363,7 +363,7 @@ def test_with_sms_provider_log_the_code_goes_to_the_server_log_and_not_to_twilio
         assert send_code(device) == 204
 
     assert twilio.sent == []
-    [logged] = re.findall(r"\b(\d{6}) is your Dating CRM code", caplog.text)
+    [logged] = re.findall(r"\b(\d{6}) is your Goodhour code", caplog.text)
     assert sign_in(device, logged).status_code == 200
 
 

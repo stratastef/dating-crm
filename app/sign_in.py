@@ -110,7 +110,7 @@ def send_code(body: CodeRequest, request: Request, db: Db) -> JSONResponse | Non
     if fixed:
         return None  # the number's owner already knows the code: nothing is texted
     try:
-        sms.send(body.phone, f"{code} is your Dating CRM code. It expires in {CODE_MINUTES} minutes.")
+        sms.send(body.phone, f"{code} is your Goodhour code. It expires in {CODE_MINUTES} minutes.")
     except sms.NotSent as error:
         log.warning("Sign-in code for %s not sent: %s", body.phone, error)
         # Fail closed: the request still counts towards the limits, but no code of this number works any more.
