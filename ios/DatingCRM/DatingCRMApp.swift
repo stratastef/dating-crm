@@ -8,6 +8,9 @@ struct DatingCRMApp: App {
     // App state lives as long as the process: the splash shows on a cold launch, never on a resume.
     @State private var splash = true
     @State private var todayLoaded = false
+    /// The welcome carousel has been seen or skipped in this run of the app. A new account sees it before setup.
+    /// Scripted setup checks (`DCRM_SETUP`, see `Session.init`) go straight to setup.
+    @State private var introDone = ProcessInfo.processInfo.environment["DCRM_SETUP"] != nil
     /// Set by a sign-in to whether it created the account, while the welcome shows.
     @State private var welcome: Bool?
     @Environment(\.scenePhase) private var scenePhase
@@ -22,7 +25,12 @@ struct DatingCRMApp: App {
             // A ZStack, not a Group: a Group would give each screen its own copy of the modifiers below, so the
             // splash and the sign-in haptic would start over when sign-in hands over to the tabs.
             ZStack {
-                if let client = session.client, session.isNewAccount {
+                if session.client != nil, session.isNewAccount, !introDone {
+                    // Onboarding opens on the welcome carousel, then setup, then the tabs and the guided tour.
+                    WelcomeCarousel { withAnimation(.easeInOut(duration: 0.35)) { introDone = true } }
+                        .modifier(MotionReducedReader())
+                        .transition(.opacity)
+                } else if let client = session.client, session.isNewAccount {
                     SetupView(client: client, firstRun: true) { session.isNewAccount = false }
                         .transition(.opacity)
                 } else if let client = session.client {
