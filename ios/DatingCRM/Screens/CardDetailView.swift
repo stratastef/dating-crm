@@ -34,6 +34,8 @@ struct CardDetailView: View {
     @State private var needsVoice = false
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var handoverFired = 0
+    /// How much of the header the name plate covers, so the face is framed above it.
+    @State private var plateHeight: CGFloat = 0
     @State private var showsProfile = false
     /// The docked draft's text as the user edits it, in the bubble or the composer.
     @State private var draftText = ""
@@ -79,6 +81,17 @@ struct CardDetailView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(card.name)'s profile")
             }
+            if DatingAppLink.supports(card.app) {
+                ToolbarItem(placement: .primaryAction) {
+                    // Opens the match in the dating app: its chat where the app takes a link to it, else the app.
+                    Button {
+                        Task { await DatingAppLink.open(app: card.app, externalID: card.externalId) }
+                    } label: {
+                        Label("Open in \(card.app.capitalized)", systemImage: "arrow.up.right")
+                            .labelStyle(.titleAndIcon)
+                    }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button(tab == .chat ? "Details" : "Chat", systemImage: tab == .chat ? "info.circle" : "bubble.left") {
                     tab = tab == .chat ? .details : .chat
@@ -114,7 +127,7 @@ struct CardDetailView: View {
 
     /// The match's face filling the header, with name, stage, dating app and how long since they matched on glass.
     private var header: some View {
-        FacePhoto(name: card.name, photo: card.leadPhotoUrl)
+        FacePhoto(name: card.name, photo: card.leadPhotoUrl, window: Self.headerHeight - plateHeight)
             .frame(height: Self.headerHeight)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .bottomLeading) {
@@ -133,6 +146,7 @@ struct CardDetailView: View {
                         .glassEffect(.regular, in: .rect(cornerRadius: 20))
                 }
                 .padding(14)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { plateHeight = $0 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
             }
