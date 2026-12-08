@@ -32,7 +32,7 @@ def test_while_automatic_claude_switches_the_persona(app, client, llm):
     llm.reply = drafted("hi", persona="playful", persona_reason="fresh match")
     client.post(f"/cards/{card_id}/drafts")
 
-    llm.reply = drafted("that sounds hard, how are you doing", persona="sincere", persona_reason="she opened up")
+    llm.reply = drafted("that sounds hard, how are you doing", persona="sincere", persona_reason="she opened up", persona_confidence=0.9)
     client.post(f"/cards/{card_id}/drafts")
 
     assert "automatic, current: playful (fresh match)" in llm.prompts[-1]
@@ -45,7 +45,7 @@ def test_the_users_choice_holds_and_claude_only_suggests(app, client, llm):
     chosen = client.put(f"/cards/{card_id}/persona", json={"persona": "witty"}).json()
     assert chosen["persona"] == "witty" and chosen["chosen_by"] == "user"
 
-    llm.reply = drafted("bold of you", persona="direct", persona_reason="she asked about plans")
+    llm.reply = drafted("bold of you", persona="direct", persona_reason="she asked about plans", persona_confidence=0.8)
     client.post(f"/cards/{card_id}/drafts")
 
     assert "chosen by the person: witty. Write in it." in llm.prompts[-1]
@@ -76,7 +76,7 @@ def test_handing_the_choice_back_lets_claude_switch_again(app, client, llm):
     back = client.put(f"/cards/{card_id}/persona", json={"persona": None}).json()
     assert back["persona"] == "witty" and back["chosen_by"] == "engine"
 
-    llm.reply = drafted("so when are we doing this", persona="direct", persona_reason="ready to meet")
+    llm.reply = drafted("so when are we doing this", persona="direct", persona_reason="ready to meet", persona_confidence=0.75)
     client.post(f"/cards/{card_id}/drafts")
     assert client.get(f"/cards/{card_id}/persona").json()["persona"] == "direct"
 
@@ -97,3 +97,42 @@ def test_another_users_card_has_no_persona_to_read_or_set(client, client_for):
 
     assert other.get(f"/cards/{card_id}/persona").status_code == 404
     assert other.put(f"/cards/{card_id}/persona", json={"persona": "witty"}).status_code == 404
+
+
+def test_each_draft_records_the_persona_it_was_written_in(app, client, llm):
+    write_profile(app, client, llm, "Short, lowercase.")
+    card_id = card(client)
+
+    llm.reply = drafted("hi", persona="chill", persona_reason="low-key bio", persona_confidence=0.4)
+    first = client.post(f"/cards/{card_id}/drafts").json()
+    client.put(f"/cards/{card_id}/persona", json={"persona": "witty"})
+    llm.reply = drafted("bold of you", persona="direct", persona_confidence=0.9)
+    second = client.post(f"/cards/{card_id}/drafts").json()
+
+    assert first["persona"] == "chill"  # the first pick is taken however unsure
+    assert second["persona"] == "witty"  # the user's choice, not Claude's suggestion
+
+
+def test_an_unsure_pick_does_not_switch_an_automatic_persona(app, client, llm):
+    write_profile(app, client, llm, "Short, lowercase.")
+    card_id = card(client)
+    llm.reply = drafted("hi", persona="playful", persona_reason="fresh match", persona_confidence=0.9)
+    client.post(f"/cards/{card_id}/drafts")
+
+    llm.reply = drafted("ha", persona="sincere", persona_reason="maybe", persona_confidence=0.5)
+    draft = client.post(f"/cards/{card_id}/drafts").json()
+
+    assert "at least 70% sure" in llm.prompts[-1]
+    assert draft["persona"] == "playful"
+    assert client.get(f"/cards/{card_id}/persona").json()["persona"] == "playful"
+
+
+def test_an_unsure_pick_does_not_suggest_against_the_users_choice(app, client, llm):
+    write_profile(app, client, llm, "Short, lowercase.")
+    card_id = card(client)
+    client.put(f"/cards/{card_id}/persona", json={"persona": "witty"})
+
+    llm.reply = drafted("touché", persona="flirty", persona_reason="maybe", persona_confidence=0.6)
+    client.post(f"/cards/{card_id}/drafts")
+
+    assert client.get(f"/cards/{card_id}/persona").json()["suggested"] is None

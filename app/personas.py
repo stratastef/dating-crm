@@ -26,6 +26,10 @@ PERSONAS: dict[str, str] = {
 }
 
 
+# How sure Claude must be (`persona_confidence`, 0 to 1) to switch an automatic persona or suggest another.
+SURE = 0.7
+
+
 class Option(BaseModel):
     name: str
     description: str
@@ -66,39 +70,47 @@ def prompt_lines(row: Row | None) -> list[str]:
             *lines,
             f"chosen by the person: {row.persona}. Write in it.",
             "As `persona`, name the one from this list that would suit the match best now; name this one unless"
-            " the chat clearly calls for another.",
+            f" you are at least {SURE:.0%} sure the chat calls for another.",
         ]
     now = f"current: {row.persona} ({row.reason})" if row else "none yet"
     return [
         *lines,
         f"automatic, {now}. Pick the one from this list that suits the match now and write in it; keep the"
-        " current one unless the chat clearly calls for another. Name it as `persona`.",
+        f" current one unless you are at least {SURE:.0%} sure the chat calls for another. Name it as `persona`.",
     ]
 
 
-def record_pick(db: Connection, user_id: int, card_id: int, name: str, reason: str) -> None:
-    """Store the persona Claude named with a draft. While automatic it becomes the card's persona; while the
-    user's choice holds it is only a suggestion, cleared when it matches their choice. A name not in
-    `PERSONAS` is ignored."""
+def record_pick(db: Connection, user_id: int, card_id: int, name: str, reason: str, confidence: float) -> str | None:
+    """Store the persona Claude named with a draft, and return the persona the draft was written in.
+
+    The first pick sets the card's persona whatever the confidence. After that, while automatic, Claude's
+    pick replaces the persona only when its `confidence` is at least `SURE`, so the persona does not flip
+    from one draft to the next. While the user's choice holds, a different pick at `SURE` or more is stored
+    as a suggestion, and a pick that matches their choice clears it. A name not in `PERSONAS` changes nothing.
+    """
+    row = current(db, user_id, card_id)
     name = name.strip().lower()
     if name not in PERSONAS:
-        return
+        return row.persona if row else None
     reason = reason.strip()
-    row = current(db, user_id, card_id)
+    sure = confidence >= SURE
     if row and row.chosen_by == "user":
+        if name == row.persona:
+            suggested, why = None, ""
+        elif sure:
+            suggested, why = name, reason
+        else:
+            return row.persona  # not sure enough to bother the user; an earlier suggestion stays
         db.execute(
             text(
                 "UPDATE card_personas SET suggested = :suggested, suggested_reason = :reason, updated_at = now()"
                 " WHERE card_id = :card_id AND user_id = :user_id"
             ),
-            {
-                "suggested": None if name == row.persona else name,
-                "reason": "" if name == row.persona else reason,
-                "card_id": card_id,
-                "user_id": user_id,
-            },
+            {"suggested": suggested, "reason": why, "card_id": card_id, "user_id": user_id},
         )
-        return
+        return row.persona
+    if row and name != row.persona and not sure:
+        return row.persona
     db.execute(
         text(
             """
@@ -110,6 +122,7 @@ def record_pick(db: Connection, user_id: int, card_id: int, name: str, reason: s
         ),
         {"user_id": user_id, "card_id": card_id, "persona": name, "reason": reason},
     )
+    return name
 
 
 def _present(row: Row | None) -> Persona:

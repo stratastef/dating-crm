@@ -1,4 +1,4 @@
-"""the persona each card's drafts are written in
+"""the persona each card's drafts are written in, and the one each draft was written in
 
 Revision ID: t72_card_personas
 Revises: review_first_syncs
@@ -30,7 +30,10 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.CheckConstraint("chosen_by IN ('engine', 'user')", name="card_personas_chosen_by"),
     )
+    # The persona a draft was written in; null on drafts written before personas.
+    op.add_column("drafts", sa.Column("persona", sa.Text))
 
 
 def downgrade() -> None:
+    op.drop_column("drafts", "persona")
     op.drop_table("card_personas")
