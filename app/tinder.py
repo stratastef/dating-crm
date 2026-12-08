@@ -5,6 +5,9 @@ The API is unofficial. The request and response shapes here follow public write-
 not confirmed against a real account: see docs/modules/tinder-connector.md for the list of assumptions.
 """
 
+import logging
+import random
+import time
 from collections.abc import Iterator
 from datetime import date
 
@@ -13,6 +16,17 @@ import httpx
 from app.connectors import Connector, unpack_session
 
 PAGE_SIZE = 60
+
+log = logging.getLogger("tinder")
+
+# Seconds between two requests to Tinder, plus up to as much again at random. A first sync reads every chat;
+# on 2026-12-08 a burst of ~25 chat reads in a row ended with a 401 on one chat.
+PACE_SECONDS = 1.0
+
+
+class OneChatRefused(Exception):
+    """Tinder refused one chat's messages while the session still reads the profile: not an auth failure, so the
+    connector stays on and the sync goes on with the other chats."""
 
 
 class TinderConnector(Connector):
@@ -57,15 +71,23 @@ class TinderConnector(Connector):
             self.read_matches(token)
         them = self._person_of[match_id]
         with self._client(token) as client:
-            return [
-                {
-                    "id": message["_id"],
-                    "sender": "them" if message["from"] == them else "me",
-                    "body": message["message"],
-                    "sent_at": message["sent_date"],
-                }
-                for message in self._pages(client, f"/v2/matches/{match_id}/messages", "messages", {})
-            ]
+            try:
+                messages = list(self._pages(client, f"/v2/matches/{match_id}/messages", "messages", {}))
+            except httpx.HTTPStatusError as error:
+                # A 401 on one chat is only an ended session if the profile is refused as well.
+                if error.response.status_code != 401 or client.get("/v2/profile?include=user").status_code != 200:
+                    raise
+                log.warning("Tinder refused one chat (%s) but the session still reads the profile", match_id)
+                raise OneChatRefused(f"Tinder refused the messages of match {match_id}") from error
+        return [
+            {
+                "id": message["_id"],
+                "sender": "them" if message["from"] == them else "me",
+                "body": message["message"],
+                "sent_at": message["sent_date"],
+            }
+            for message in messages
+        ]
 
     def send(self, token: str, match_id: str, text: str) -> dict:
         """Send one message to a match. Returns the sent message's `id` and `sent_at` (ISO 8601)."""
@@ -128,6 +150,8 @@ class TinderConnector(Connector):
             headers={**extra, "X-Auth-Token": token},
             transport=self.transport,
             timeout=30,
+            # Paced on the real network only: tests stub the transport and run at full speed.
+            event_hooks={"request": [_pace]} if self.transport is None else {},
         )
 
     @staticmethod
@@ -143,6 +167,18 @@ class TinderConnector(Connector):
             page_token = data.get("next_page_token")
             if not page_token:
                 return
+
+
+_last_request = 0.0
+
+
+def _pace(request: httpx.Request) -> None:
+    """Wait so that requests to Tinder are at least `PACE_SECONDS` apart, with jitter, like a person's client."""
+    global _last_request
+    wait = _last_request + PACE_SECONDS * (1 + random.random()) - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    _last_request = time.monotonic()
 
 
 def _age(birth_date: str | None) -> int | None:

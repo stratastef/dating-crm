@@ -10,9 +10,9 @@ from sqlalchemy import Connection, text
 
 from app.auth import CurrentUser, Db
 from app.cards import has_message, store_profile, upsert_card, upsert_message
-from app.connectors import CapabilityUnavailable, Connector, alerts, call, pack_session
+from app.connectors import CapabilityFailed, CapabilityUnavailable, Connector, alerts, call, pack_session
 from app.jobs import enqueue, handler
-from app.tinder import TinderConnector
+from app.tinder import OneChatRefused, TinderConnector
 from app.vault import delete_token, read_token, store_token
 
 router = APIRouter()
@@ -145,7 +145,15 @@ def _sync_app(db: Connection, user_id: int, app: str) -> None:
         # One request per match is the costly part, so skip it when the newest message is already stored.
         if match["last_message_id"] and has_message(db, user_id, card_id, match["last_message_id"]):
             continue
-        for message in call(db, user_id, connector, "read_messages", match["id"]):
+        try:
+            messages = call(db, user_id, connector, "read_messages", match["id"])
+        except CapabilityFailed as error:
+            # One chat Tinder refuses while the session is fine is skipped until the next sync. An ended
+            # session has already turned the app copilot-only, so the sync stops there.
+            if isinstance(error.__cause__, OneChatRefused):
+                continue
+            raise
+        for message in messages:
             upsert_message(
                 db, user_id, card_id, message["id"], message["sender"], message["body"], message["sent_at"]
             )
