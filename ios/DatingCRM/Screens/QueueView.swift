@@ -91,6 +91,9 @@ private struct PhotoCard<Plate: View>: View {
     let photo: URL?
     @ViewBuilder let plate: Plate
 
+    /// The open height above the plate, where the face is framed.
+    private static var window: CGFloat { 250 }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) { plate }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -103,8 +106,8 @@ private struct PhotoCard<Plate: View>: View {
                     .glassEffect(.regular, in: .rect(cornerRadius: 24))
             }
             .padding(10)
-            .padding(.top, 200)  // the face shows above the plate
-            .background { FacePhoto(name: name, photo: photo) }
+            .padding(.top, Self.window - 10)  // the face shows above the plate
+            .background { FacePhoto(name: name, photo: photo, window: Self.window) }
             .clipShape(.rect(cornerRadius: 30))
     }
 }

@@ -28,6 +28,8 @@ struct CardDetailView: View {
     @State private var needsVoice = false
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var handoverFired = 0
+    /// How much of the header the name plate covers, so the face is framed above it.
+    @State private var plateHeight: CGFloat = 0
 
     init(client: APIClient, card: Card, onSaved: @escaping (Card) -> Void) {
         self.client = client
@@ -86,7 +88,7 @@ struct CardDetailView: View {
 
     /// The match's face filling the header, with name, stage, dating app and how long since they matched on glass.
     private var header: some View {
-        FacePhoto(name: card.name, photo: card.leadPhotoUrl)
+        FacePhoto(name: card.name, photo: card.leadPhotoUrl, window: Self.headerHeight - plateHeight)
             .frame(height: Self.headerHeight)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .bottomLeading) {
@@ -105,6 +107,7 @@ struct CardDetailView: View {
                         .glassEffect(.regular, in: .rect(cornerRadius: 20))
                 }
                 .padding(14)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { plateHeight = $0 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
             }
