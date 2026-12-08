@@ -1,0 +1,613 @@
+"""Demo data: made-up matches, chats, drafts, swipes and settings for one account, so every screen has something
+to show in a demo. Nothing here is a real person.
+
+`python -m app.demo_seed <user_id>` adds it, `python -m app.demo_seed <user_id> --remove` takes it away again, and `--swipes` refills only the Swipe tab.
+Every seeded card and swipe profile has an ID starting with `demo-`, which is how `--remove` finds them; deleting a
+card also deletes its messages, drafts, reads, photos and audit log entries.
+
+The chats are on Hinge and Bumble, which have no connector: their drafts offer Copy, so trying them out never
+reaches a dating app. Autonomy is set to copilot, so the worker sends and swipes nothing on its own.
+"""
+
+import json
+import sys
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import Connection, create_engine, text
+
+from app.db import database_url
+
+PREFIX = "demo-"
+
+
+def _photo(seed: str) -> str:
+    # Stock pictures, not people's profiles: the seed only picks a stable picture.
+    return f"https://picsum.photos/seed/goodhour-{seed}/600/800"
+
+
+# Each card: (key, name, app, stage, age of the card in days, fields, messages as (sender, body, hours ago)).
+CARDS = [
+    (
+        "maya",
+        "Maya",
+        "hinge",
+        "chatting",
+        4,
+        {"topic": "Climbing, and her dog Pickle", "next_action": "Suggest the climbing gym"},
+        [
+            ("them", "Okay your bouldering photo is either very brave or very staged", 50),
+            ("me", "Staged would mean I planned it. I just fell slower than usual", 49),
+            ("them", "Ha! I climb at Crux most Sundays. Pickle comes and judges everyone", 26),
+            ("me", "A dog who judges climbers is the best kind of dog", 25),
+            ("them", "She's very strict. So are you any good or just photogenic?", 2),
+        ],
+    ),
+    (
+        "jordan",
+        "Jordan",
+        "bumble",
+        "matched",
+        1,
+        {"topic": "Just matched"},
+        [],
+    ),
+    (
+        "priya",
+        "Priya",
+        "hinge",
+        "chatting",
+        6,
+        {"topic": "Travel, Lisbon"},
+        [
+            ("me", "Your Lisbon photo is making me want to book a flight right now", 30),
+            ("them", "Do it, the pastel de nata alone is worth it", 28),
+            ("me", "Bold claim. I'd need a local guide to verify it", 27),
+            ("them", "Wait, these replies are really fast and polished. Am I talking to an AI?", 1),
+        ],
+    ),
+    (
+        "alex",
+        "Alex",
+        "tinder",
+        "number_swapped",
+        12,
+        {"topic": "Live music", "next_action": "Text about the Friday show"},
+        [
+            ("them", "Have you been to the Palomino yet?", 200),
+            ("me", "Not yet, is it good?", 199),
+            ("them", "Best small venue in town. Here's my number, text me 403-555-0142", 150),
+            ("me", "Saved. I'll text you this week", 149),
+        ],
+    ),
+    (
+        "sam",
+        "Sam",
+        "hinge",
+        "date_set",
+        9,
+        {"topic": "Cocktails, board games", "next_action": "Drinks Thursday 7pm at Proof", "due_date": 3},
+        [
+            ("me", "Want to settle the Catan debate in person?", 72),
+            ("them", "Only if loser buys the second round", 70),
+            ("me", "Deal. Thursday at 7, Proof?", 69),
+            ("them", "See you there", 68),
+        ],
+    ),
+    (
+        "riley",
+        "Riley",
+        "bumble",
+        "dated",
+        20,
+        {"topic": "Hiking", "date_rating": 4, "date_note": "Great walk along the river, easy conversation"},
+        [
+            ("them", "Thanks for today, that was really fun", 96),
+            ("me", "Same here. Next time you pick the trail", 95),
+        ],
+    ),
+    (
+        "casey",
+        "Casey",
+        "hinge",
+        "seeing_them",
+        45,
+        {"topic": "Cooking together", "date_rating": 5, "date_note": "Dinner, then two hours talking at the bar"},
+        [
+            ("them", "Still thinking about that ramen", 120),
+            ("me", "Round two on Saturday?", 119),
+            ("them", "Obviously", 118),
+        ],
+    ),
+    (
+        "taylor",
+        "Taylor",
+        "tinder",
+        "chatting",
+        14,
+        {"topic": "Photography", "stalled": 4},
+        [
+            ("them", "I shoot mostly film, it's an expensive habit", 140),
+            ("me", "What camera? I've been eyeing a Pentax", 130),
+        ],
+    ),
+    (
+        "jamie",
+        "Jamie",
+        "bumble",
+        "chatting",
+        3,
+        {"topic": "Coffee snobs"},
+        [
+            ("them", "Pour over or espresso? This decides everything", 20),
+            ("me", "Pour over on weekends, espresso when I'm late", 19),
+            ("them", "Acceptable. Where's your go-to spot?", 6),
+        ],
+    ),
+    (
+        "morgan",
+        "Morgan",
+        "bumble",
+        "archived",
+        30,
+        {"topic": "Went quiet"},
+        [("me", "Hope your week's going well!", 500)],
+    ),
+]
+
+# Drafts: (card key, kind, status, text, fields).
+DRAFTS = [
+    (
+        "maya",
+        "reply",
+        "pending",
+        "Good enough to keep up, not good enough to impress Pickle. Want to test that at Crux this Sunday?",
+        {"hot_lead": True, "timing_reason": "She just replied: answer while the chat is warm."},
+    ),
+    (
+        "jordan",
+        "opener",
+        "pending",
+        "Your profile says you make the best lasagna in Calgary. I'm going to need evidence",
+        {"send_at_hours": 14, "timing_reason": "Openers do best in the evening; it holds until 7 PM."},
+    ),
+    (
+        "jamie",
+        "reply",
+        "copied",
+        "Monogram on 4th. If you have a better one I'll accept the challenge",
+        {"copied_hours": 1},
+    ),
+    (
+        "taylor",
+        "reply",
+        "pending",
+        "Still thinking about that film camera. Did you ever shoot the Pentax, or are you team Canon forever?",
+        {"guardrail": ["overpromise"]},
+    ),
+]
+
+READS = {
+    "maya": [
+        ("texting_style", "Short, teasing messages, quick replies", "Replies within an hour with one-liners", 0.8),
+        ("interests", "Bouldering, dogs", "Climbs at Crux on Sundays with her dog Pickle", 0.9),
+        ("tone", "Playful", "Teases about the staged photo", 0.75),
+        ("photos", "Outdoors, active, dog in most photos", "Profile photos", 0.7),
+    ],
+    "priya": [
+        ("interests", "Travel, food", "Talks about Lisbon and pastries", 0.85),
+        ("values", "Honesty", "Asked directly whether she's talking to an AI", 0.6),
+    ],
+    "sam": [("interests", "Board games, cocktails", "The Catan debate", 0.9)],
+}
+
+# Swipe profiles: (key, name, app, age, distance, bio, suggestion, reason).
+CANDIDATES = [
+    (
+        "ava",
+        "Ava",
+        "hinge",
+        29,
+        3,
+        "Bookstore regular. Will judge you by your favourite sandwich.",
+        "like",
+        "Shares your love of reading and lives nearby.",
+    ),
+    (
+        "noah",
+        "Noah",
+        "bumble",
+        31,
+        8,
+        "Weekend skier, weekday spreadsheet wizard.",
+        "like",
+        "Active outdoors like you, and looking for something serious.",
+    ),
+    (
+        "lena",
+        "Lena",
+        "hinge",
+        27,
+        12,
+        "Here for a good time, not a long time.",
+        "pass",
+        "Wants something casual, which clashes with your dealbreakers.",
+    ),
+    (
+        "zoe",
+        "Zoe",
+        "hinge",
+        30,
+        2,
+        "Trivia captain. Dog person. Makes a mean margarita.",
+        "like",
+        "Strong match: dogs, trivia and close by.",
+    ),
+    (
+        "eli",
+        "Eli",
+        "bumble",
+        33,
+        25,
+        "Moved here for the mountains, stayed for the people.",
+        "like",
+        "Loves hiking; a bit far away.",
+    ),
+    (
+        "nina",
+        "Nina",
+        "hinge",
+        28,
+        5,
+        "Pottery class dropout, still makes mugs. Ask me about my sourdough starter.",
+        "like",
+        "Creative and homey; you both list baking.",
+    ),
+    (
+        "omar",
+        "Omar",
+        "bumble",
+        32,
+        9,
+        "Cyclist, podcast addict, terrible at karaoke but committed.",
+        "like",
+        "Active, and his prompts match your sense of humour.",
+    ),
+    (
+        "kira",
+        "Kira",
+        "hinge",
+        26,
+        40,
+        "Only in town for the winter, then off to Bali.",
+        "pass",
+        "Leaving soon and far away: doesn't fit what you want.",
+    ),
+    (
+        "theo",
+        "Theo",
+        "bumble",
+        34,
+        6,
+        "Architect. Will redesign your living room uninvited.",
+        "like",
+        "Wants something serious and lives close by.",
+    ),
+    (
+        "ivy",
+        "Ivy",
+        "hinge",
+        29,
+        4,
+        "Smoker, night owl, allergic to mornings.",
+        "pass",
+        "Smokes, which is one of your dealbreakers.",
+    ),
+]
+
+
+def _remove_swipes(db: Connection, user_id: int) -> None:
+    where = {"user_id": user_id, "prefix": PREFIX + "%"}
+    db.execute(
+        text(
+            "DELETE FROM paid_item_proposals WHERE user_id = :user_id AND candidate_id IN"
+            " (SELECT id FROM swipe_candidates WHERE user_id = :user_id AND profile_id LIKE :prefix)"
+        ),
+        where,
+    )
+    db.execute(text("DELETE FROM swipe_candidates WHERE user_id = :user_id AND profile_id LIKE :prefix"), where)
+
+
+def seed_swipes(db: Connection, user_id: int) -> dict[str, int]:
+    """Replace the demo swipe profiles with fresh, undecided ones and a Rose to approve. Returns their IDs by key.
+
+    Swiping uses them up, so `--swipes` runs this alone to fill the Swipe tab again without touching the cards.
+    """
+    _remove_swipes(db, user_id)
+    candidate_ids: dict[str, int] = {}
+    for key, name, app, age, distance, bio, suggestion, reason in CANDIDATES:
+        candidate_ids[key] = db.execute(
+            text(
+                """
+                INSERT INTO swipe_candidates (user_id, app, profile_id, name, bio, photos, age, distance_mi,
+                                              suggestion, reason, source)
+                VALUES (:user_id, :app, :profile_id, :name, :bio, CAST(:photos AS jsonb), :age, :distance,
+                        :suggestion, :reason, 'model')
+                RETURNING id
+                """
+            ),
+            {
+                "user_id": user_id,
+                "app": app,
+                "profile_id": PREFIX + key,
+                "name": name,
+                "bio": bio,
+                "photos": json.dumps([_photo(f"{key}-{n}") for n in range(3)]),
+                "age": age,
+                "distance": distance,
+                "suggestion": suggestion,
+                "reason": reason,
+            },
+        ).scalar_one()
+    db.execute(
+        text(
+            "INSERT INTO paid_item_proposals (user_id, app, item, candidate_id, reason, cost)"
+            " VALUES (:user_id, 'hinge', 'rose', :candidate_id, :reason, '$3.99')"
+        ),
+        {
+            "user_id": user_id,
+            "candidate_id": candidate_ids["zoe"],
+            "reason": "Zoe is your strongest match this week; a Rose puts you at the top of her list.",
+        },
+    )
+    return candidate_ids
+
+
+def _remove(db: Connection, user_id: int) -> None:
+    where = {"user_id": user_id, "prefix": PREFIX + "%"}
+    db.execute(text("DELETE FROM cards WHERE user_id = :user_id AND external_id LIKE :prefix"), where)
+    _remove_swipes(db, user_id)
+    db.execute(text("DELETE FROM llm_calls WHERE user_id = :user_id AND model LIKE :prefix"), where)
+
+
+def seed(db: Connection, user_id: int, now: datetime | None = None) -> None:
+    """Replace the account's demo data with a fresh set, timed relative to `now`."""
+    now = now or datetime.now(UTC)
+    _remove(db, user_id)
+    card_ids: dict[str, int] = {}
+    for key, name, app, stage, age_days, fields, messages in CARDS:
+        created = now - timedelta(days=age_days)
+        card_ids[key] = card_id = db.execute(
+            text(
+                """
+                INSERT INTO cards (user_id, app, external_id, name, stage, stage_changed_at, created_at, topic,
+                                   next_action, due_date, stalled_at, date_rating, date_note, date_rated_at)
+                VALUES (:user_id, :app, :external_id, :name, :stage, :changed, :created, :topic, :next_action,
+                        :due_date, :stalled_at, :date_rating, :date_note, :date_rated_at)
+                RETURNING id
+                """
+            ),
+            {
+                "user_id": user_id,
+                "app": app,
+                "external_id": PREFIX + key,
+                "name": name,
+                "stage": stage,
+                "changed": created + timedelta(days=age_days / 2),
+                "created": created,
+                "topic": fields.get("topic", ""),
+                "next_action": fields.get("next_action"),
+                "due_date": (now + timedelta(days=fields["due_date"])).date() if "due_date" in fields else None,
+                "stalled_at": now - timedelta(days=fields["stalled"]) if "stalled" in fields else None,
+                "date_rating": fields.get("date_rating"),
+                "date_note": fields.get("date_note"),
+                "date_rated_at": now - timedelta(days=3) if "date_rating" in fields else None,
+            },
+        ).scalar_one()
+        db.execute(
+            text("INSERT INTO card_photos (user_id, card_id, url) VALUES (:user_id, :card_id, :url)"),
+            [{"user_id": user_id, "card_id": card_id, "url": _photo(f"{key}-{n}")} for n in range(3)],
+        )
+        for n, (sender, body, hours_ago) in enumerate(messages):
+            db.execute(
+                text(
+                    "INSERT INTO messages (user_id, card_id, external_id, sender, body, sent_at, handover)"
+                    " VALUES (:user_id, :card_id, :external_id, :sender, :body, :sent_at, :handover)"
+                ),
+                {
+                    "user_id": user_id,
+                    "card_id": card_id,
+                    "external_id": f"{PREFIX}{key}-{n}",
+                    "sender": sender,
+                    "body": body,
+                    "sent_at": now - timedelta(hours=hours_ago),
+                    "handover": ["asks_if_ai"] if key == "priya" and n == len(messages) - 1 else None,
+                },
+            )
+
+    # Priya asked whether she is talking to an AI: the card waits for the user (a handover).
+    db.execute(
+        text(
+            "UPDATE cards SET handover = 'pending', handover_suggestions = :suggestions"
+            " WHERE id = :id AND user_id = :user_id"
+        ),
+        {
+            "id": card_ids["priya"],
+            "user_id": user_id,
+            "suggestions": [
+                "Ha, I do use an assistant to help me keep up with chats, but the Lisbon trip idea is all me",
+                "Fair question! Some help with wording, but I'm very real. Want to prove it over coffee?",
+            ],
+        },
+    )
+
+    for key, kind, status, body, fields in DRAFTS:
+        db.execute(
+            text(
+                """
+                INSERT INTO drafts (user_id, card_id, kind, status, original, guardrail, hot_lead, send_at,
+                                    timing_reason, copied_at, created_at, updated_at)
+                VALUES (:user_id, :card_id, :kind, :status, :original, :guardrail, :hot_lead, :send_at,
+                        :timing_reason, :copied_at, :created, :created)
+                """
+            ),
+            {
+                "user_id": user_id,
+                "card_id": card_ids[key],
+                "kind": kind,
+                "status": status,
+                "original": body,
+                "guardrail": fields.get("guardrail", []),
+                "hot_lead": fields.get("hot_lead", False),
+                "send_at": now + timedelta(hours=fields["send_at_hours"]) if "send_at_hours" in fields else None,
+                "timing_reason": fields.get("timing_reason", ""),
+                "copied_at": now - timedelta(hours=fields["copied_hours"]) if "copied_hours" in fields else None,
+                "created": now - timedelta(minutes=30),
+            },
+        )
+
+    for key, reads in READS.items():
+        db.execute(
+            text(
+                "INSERT INTO inferences (user_id, card_id, kind, value, evidence, confidence)"
+                " VALUES (:user_id, :card_id, :kind, :value, :evidence, :confidence)"
+            ),
+            [
+                {
+                    "user_id": user_id,
+                    "card_id": card_ids[key],
+                    "kind": kind,
+                    "value": value,
+                    "evidence": evidence,
+                    "confidence": confidence,
+                }
+                for kind, value, evidence, confidence in reads
+            ],
+        )
+
+    candidate_ids = seed_swipes(db, user_id)
+
+    # What the activity log and the dashboard show: past actions, AI spend and time in the app.
+    actions = [
+        ("message", "hinge", f"card:{card_ids['maya']}", "you approved a draft", 25),
+        ("message", "hinge", f"card:{card_ids['sam']}", "you approved a draft", 69),
+        ("like", "bumble", f"candidate:{candidate_ids['noah']}", "you swiped", 5),
+        ("message", "bumble", f"card:{card_ids['riley']}", "you approved a draft", 95),
+    ]
+    db.execute(
+        text(
+            "INSERT INTO audit_log (user_id, type, app, target, trigger, created_at)"
+            " VALUES (:user_id, :type, :app, :target, :trigger, :created_at)"
+        ),
+        [
+            {
+                "user_id": user_id,
+                "type": type_,
+                "app": app,
+                "target": target,
+                "trigger": trigger,
+                "created_at": now - timedelta(hours=hours),
+            }
+            for type_, app, target, trigger, hours in actions
+        ],
+    )
+    db.execute(
+        text(
+            "INSERT INTO llm_calls (user_id, purpose, model, input_tokens, output_tokens, cost_usd, created_at)"
+            " VALUES (:user_id, :purpose, :model, 2400, 300, :cost, :created_at)"
+        ),
+        [
+            {
+                "user_id": user_id,
+                "purpose": purpose,
+                "model": PREFIX + "model",
+                "cost": cost,
+                "created_at": now - timedelta(days=days),
+            }
+            for purpose, cost, days in [("draft", 0.42, 1), ("read", 0.18, 2), ("draft", 0.37, 4), ("swipe", 0.25, 6)]
+        ],
+    )
+    db.execute(
+        text("INSERT INTO app_time (user_id, seconds, recorded_at) VALUES (:user_id, :seconds, :recorded_at)"),
+        [
+            {"user_id": user_id, "seconds": seconds, "recorded_at": now - timedelta(days=days)}
+            for seconds, days in [(540, 1), (720, 3), (900, 8), (1500, 15), (1800, 22)]
+        ],
+    )
+
+    # The account's own setup, filled in only where it is still empty, so a real setting is never overwritten.
+    where = {"user_id": user_id}
+    db.execute(
+        text(
+            "INSERT INTO autonomy_settings (user_id, job, level)"
+            " SELECT :user_id, j.name, 'copilot' FROM unnest(ARRAY['chat', 'profile', 'swipe']) AS j(name)"
+            " WHERE NOT EXISTS (SELECT 1 FROM autonomy_settings a WHERE a.user_id = :user_id AND a.job = j.name)"
+        ),
+        where,
+    )
+    db.execute(
+        text("UPDATE users SET swipe_layout = 'one_at_a_time' WHERE id = :user_id AND swipe_layout IS NULL"), where
+    )
+    db.execute(
+        text(
+            "INSERT INTO preferences (user_id, version, wishes, must_haves, dealbreakers)"
+            " SELECT :user_id, 1, :wishes, CAST(:must_haves AS jsonb), CAST(:dealbreakers AS jsonb)"
+            " WHERE NOT EXISTS (SELECT 1 FROM preferences WHERE user_id = :user_id)"
+        ),
+        {
+            "user_id": user_id,
+            "wishes": "Someone active and curious who wants something serious",
+            "must_haves": json.dumps(["Within 20 km", "Likes the outdoors"]),
+            "dealbreakers": json.dumps(["Only looking for something casual", "Smokes"]),
+        },
+    )
+    db.execute(
+        text(
+            "INSERT INTO voice_profiles (user_id, answers, profile) VALUES (:user_id, CAST(:answers AS jsonb), :profile)"
+            " ON CONFLICT (user_id) DO NOTHING"
+        ),
+        {
+            "user_id": user_id,
+            "answers": json.dumps(
+                {
+                    "How do you usually open a chat with a new match?": "A playful question about their photos",
+                    "Describe how you text in a few words: funny, warm, dry, flirty?": "Funny and warm",
+                    "Do you send short messages or longer ones?": "Short",
+                    "Do you use emoji, capital letters and full punctuation?": "Capitals, few emoji",
+                    "How do you ask someone out?": "Suggest a specific place and day",
+                    "What would you never say in a chat?": "Anything negative about exes",
+                }
+            ),
+            "profile": "Short, warm and playful. Opens with a teasing question about something in the profile, "
+            "keeps messages to one or two lines, and asks someone out with a concrete place and day.",
+        },
+    )
+    db.execute(
+        text(
+            "INSERT INTO bios (user_id, app, bio, prompts) VALUES (:user_id, 'hinge', :bio, CAST(:prompts AS jsonb))"
+            " ON CONFLICT (user_id, app) DO NOTHING"
+        ),
+        {
+            "user_id": user_id,
+            "bio": "Climber, bad cook, good listener.",
+            "prompts": json.dumps(
+                {
+                    "A shower thought I recently had": "Dogs probably think we're terrible at fetching",
+                    "My simple pleasures": "Sunday bouldering and a long breakfast after",
+                }
+            ),
+        },
+    )
+
+
+if __name__ == "__main__":
+    user = int(sys.argv[1])
+    with create_engine(database_url()).begin() as connection:
+        if "--swipes" in sys.argv:
+            seed_swipes(connection, user)
+            print(f"Seeded {len(CANDIDATES)} fresh swipe profiles for user {user}.")
+        elif "--remove" in sys.argv:
+            _remove(connection, user)
+            print(f"Removed the demo data of user {user}.")
+        else:
+            seed(connection, user)
+            print(f"Seeded demo data for user {user}: {len(CARDS)} matches, {len(CANDIDATES)} swipe profiles.")
