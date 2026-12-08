@@ -19,6 +19,7 @@ from app import feedback, jev, llm, paid_items, tombstones
 from app.audit import record_action
 from app.auth import CurrentUser, Db
 from app.autopilot import autopilot_allowed
+from app.cards import MatchProfile
 from app.connectors import CapabilityFailed, CapabilityUnavailable, call
 from app.jobs import handler
 from app.preferences import PreferencesVersion, current_preferences
@@ -47,7 +48,7 @@ Swipe = Literal["like", "pass"]
 
 # The table is named in full, not aliased, so the paid item's subquery also works in `UPDATE ... RETURNING`.
 CANDIDATE_COLUMNS = """
-    id, app, profile_id, name, bio, photos, age, distance_mi, suggestion, reason, source, decision,
+    id, app, profile_id, name, bio, photos, age, distance_mi, profile, suggestion, reason, source, decision,
     (SELECT json_build_object('id', p.id, 'app', p.app, 'item', p.item, 'name', swipe_candidates.name,
                               'reason', p.reason, 'status', p.status, 'candidate_id', p.candidate_id,
                               'photo_url', swipe_candidates.photos->>0, 'cost', p.cost)
@@ -65,6 +66,7 @@ class Candidate(BaseModel):
     photos: list[str]
     age: int | None  # null when the dating app does not say
     distance_mi: int | None
+    profile: MatchProfile  # what the dating app shows beyond the bio: job, facts, prompts; empty when it gave none
     suggestion: Swipe
     reason: str
     source: Literal["jev", "model"]  # which pre-filter suggested
@@ -129,9 +131,13 @@ def apply_decision(db: Connection, user_id: int, app: str, profile_id: str, deci
     """Swipe on a profile through the app's connector. False when the app could not be reached.
 
     A plain like or pass only: no paid item is ever spent. An auth failure or ban signal makes the app copilot-only (see `call()`).
+    An app with no connector (Hinge, Bumble) is never reached: the user swipes there by hand.
     """
+    connector = CONNECTORS.get(app)
+    if connector is None:
+        return False
     try:
-        call(db, user_id, CONNECTORS[app](), decision, profile_id)
+        call(db, user_id, connector(), decision, profile_id)
     except (CapabilityUnavailable, CapabilityFailed):
         return False
     return True
@@ -177,9 +183,10 @@ def screen(db: Connection, user_id: int, app: str) -> None:
             text(
                 """
                 INSERT INTO swipe_candidates
-                    (user_id, app, profile_id, name, bio, photos, age, distance_mi, suggestion, reason, source)
+                    (user_id, app, profile_id, name, bio, photos, age, distance_mi, profile, suggestion, reason,
+                     source)
                 VALUES (:user_id, :app, :profile_id, :name, :bio, CAST(:photos AS jsonb), :age, :distance_mi,
-                        :suggestion, :reason, :source)
+                        CAST(:profile AS jsonb), :suggestion, :reason, :source)
                 RETURNING id
                 """
             ),
@@ -192,6 +199,8 @@ def screen(db: Connection, user_id: int, app: str) -> None:
                 "photos": json.dumps(candidate["photos"]),
                 "age": candidate.get("age"),  # optional in the connector contract
                 "distance_mi": candidate.get("distance_mi"),
+                # Optional in the connector contract: the `MatchProfile` fields the app shows.
+                "profile": MatchProfile.model_validate(candidate.get("profile") or {}).model_dump_json(),
                 "suggestion": "like" if suggestion == "super like" else suggestion,
                 "reason": reason,
                 "source": source,

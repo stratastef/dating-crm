@@ -21,13 +21,73 @@ from app.db import database_url
 PREFIX = "demo-"
 
 
-def _photo(seed: str) -> str:
-    # Stock pictures, not people's profiles: the seed only picks a stable picture.
-    return f"https://picsum.photos/seed/goodhour-{seed}/600/800"
+# Free stock photos from Unsplash (Unsplash License), served from its image CDN, which crops and sizes them. Each
+# profile opens on a portrait of one made-up person, then a candid shot with people and an everyday scene, as real
+# profiles mix them. The
+# people are models in stock photos, never dating-app users.
+_UNSPLASH = "https://images.unsplash.com/photo-{}?auto=format&fit=crop&q=80&w={}&h={}"
+_FACES = {
+    # Matches.
+    "maya": "1580489944761-15a19d654956", "jordan": "1786555937872-66bf2c2bc4f3",
+    "priya": "1772989665252-7cb41ae759cc", "alex": "1614204424926-196a80bf0be8",
+    "sam": "1544005313-94ddf0286df2", "riley": "1762438473679-0a6a4de908b3",
+    "casey": "1557053910-d9eadeed1c58", "taylor": "1573497019940-1c28c88b4f3e",
+    "jamie": "1531123897727-8f129e1688ce", "morgan": "1553514029-1318c9127859",
+    # Swipe profiles.
+    "ava": "1573496359142-b8d87734a5a2", "noah": "1506794778202-cad84cf45f1d",
+    "lena": "1759906219433-44fe183acf41", "zoe": "1546961329-78bef0414d7c",
+    "eli": "1522556189639-b150ed9c4330", "nina": "1777398560875-9d9711c7fcdb",
+    "omar": "1507003211169-0a1dd7228f2d", "kira": "1674932668403-33398b81c92f",
+    "theo": "1633367583895-08545d733dfe", "ivy": "1612203304476-2ed23c55b5b9",
+    "maren": "1704054006064-2c5b922e7a1e", "dani": "1696607588244-6e7f3490b869",
+    "jules": "1675705444858-97005ce93298", "rosa": "1613477757159-7fbb73011611",
+    "hana": "1690444963408-9573a17a8058", "beth": "1494790108377-be9c29b29330",
+    "mila": "1554151228-14d9def656e4", "sage": "1679611978819-f10168367155",
+    "tess": "1489424731084-a5d8b219a5bb", "cleo": "1604072366595-e75dc92d6bdc",
+}
+# Candid shots with people in them: friends, hikes, cafés, travel, dogs, cooking. Each profile gets one.
+_PEOPLE = [
+    "1582298538104-fe2e74c27f59", "1772724317813-c7aec42c9d26", "1644945581764-66b9e8ed4893",
+    "1584721639492-b7635de6c508", "1607748862156-7c548e7e98f4", "1629185752152-fe65698ddee4",
+    "1786579372623-b8a42ef65dac", "1597120590849-a1d5a743d155", "1550960955-5e64561a0a80",
+    "1581065112742-eb9b90ecf0a3", "1550960955-54f69f45a89c", "1591132412172-1c47c83274fa",
+    "1676573313202-19cbb530329a", "1683442005754-5ccf6fa1e6dd", "1578297691829-2b113492d4c8",
+    "1527631746610-bca00a040d60", "1520466809213-7b9a56adcd45", "1787948204914-be329e3e20f3",
+    "1500815845799-7748ca339f27", "1532675432006-329c6fed7045", "1500259783852-0ca9ce8a64dc",
+    "1632498301446-5f78baad40d0", "1542583479-28899e4763ea", "1601758176559-76c75ead317a",
+    "1509733904818-5e7d5e805fc3", "1511623955313-1e08bc4eaefe", "1577175826207-5052ccbf89e8",
+    "1542578951838-47d40e8b4f0d", "1613698990417-6199cfaf3664", "1625631980683-825234bfb7d5",
+    "1773332585861-72cf1558a6fc", "1556908289-84da46520347", "1606787364406-a3cdf06c6d0c",
+    "1556910638-6cdac31d44dc", "1785679380793-9f78488d433a", "1699730148588-42aabafe9c72",
+]
+# Everyday shots: trails, coffee, dogs, lakes, streets, beaches, food.
+_SCENES = [
+    "1501554728187-ce583db33af7", "1562593028-1fe2d15bde36", "1762375212814-21dfcb0bfb38",
+    "1631635490744-229e551afade", "1621960531176-9e4894d9adf8", "1788204750241-a7646b1d4aa7",
+    "1597120590849-a1d5a743d155", "1598493139190-2f76d4ae7ac7", "1610632380989-680fe40816c6",
+    "1511920170033-f8396924c348", "1787099812023-c9636ca620dc", "1512568400610-62da28bc8a13",
+    "1514432324607-a09d9b4aefdd", "1559496417-e7f25cb247f3", "1533776992670-a72f4c28235e",
+    "1595434091143-b375ced5fe5c", "1530281700549-e82e7bf110d6", "1552053831-71594a27632d",
+    "1763718170991-baa67106743b", "1503256207526-0d5d80fa2f47", "1596492784531-6e6eb5ea9993",
+    "1791862634202-8bcb1b4bfbcd", "1588943211346-0908a1fb0b01", "1518020382113-a7e8fc38eac9",
+    "1594175268654-e60bea6c037c", "1596003903067-bf5762ad5c19", "1439853949127-fa647821eba0",
+    "1600298882438-de4298571be4", "1608953029601-7a6e5e7fd548", "1464852045489-bccb7d17fe39",
+    "1572204292164-b35ba943fca7", "1546636889-ba9fdd63583e", "1617121346253-43ef95179ac9",
+    "1785018489655-95eaf702196c", "1513682121497-80211f36a7d3", "1543872084-c7bd3822856f",
+]
 
 
-def _wide_photo(seed: str) -> str:
-    return f"https://picsum.photos/seed/goodhour-{seed}/1200/675"
+def _photo(photo_id: str) -> str:
+    return _UNSPLASH.format(photo_id, 600, 800)
+
+
+def _wide_photo(photo_id: str) -> str:
+    return _UNSPLASH.format(photo_id, 1200, 675)
+
+
+def _pick(pool: list[str], key: str, n: int = 0) -> str:
+    """A stable pick from `pool` for a profile: different profiles mostly get different ones."""
+    return pool[(list(_FACES).index(key) * 2 + n) % len(pool)]
 
 
 # Short public sample clips (CC0 and sample files), standing in for the profile videos some people post.
@@ -36,16 +96,16 @@ VIDEOS = [
     "https://www.w3schools.com/html/mov_bbb.mp4",
 ]
 # The matches and swipe profiles with a video, and which clip.
-_VIDEO_OF = {"maya": 0, "priya": 1, "casey": 0, "jamie": 1, "ava": 0, "lena": 1}
+_VIDEO_OF = {"maya": 0, "priya": 1, "casey": 0, "jamie": 1, "ava": 0, "lena": 1, "maren": 1, "hana": 0}
 
 
 def _media(key: str, wide: bool) -> list[str]:
-    """A profile's photos and video, as the dating apps mix them: three portrait photos, a video second when the
+    """A profile's photos and video, as the dating apps mix them: a portrait, a candid shot and a scene, a video second when the
     profile has one, and a wide photo last for matches. The first is always a photo: it is the face in a row."""
-    media = [_photo(f"{key}-{n}") for n in range(3)]
+    media = [_photo(_FACES[key]), _photo(_pick(_PEOPLE, key)), _photo(_pick(_SCENES, key))]
     if key in _VIDEO_OF:
         media.insert(1, VIDEOS[_VIDEO_OF[key]])
-    return media + ([_wide_photo(f"{key}-wide")] if wide else [])
+    return media + ([_wide_photo(_pick(_SCENES, key, 1))] if wide else [])
 
 
 # Each card: (key, name, app, stage, age of the card in days, fields, messages as (sender, body, hours ago)).
@@ -398,7 +458,233 @@ CANDIDATES = [
         "pass",
         "Smokes, which is one of your dealbreakers.",
     ),
+    (
+        "maren",
+        "Maren",
+        "hinge",
+        30,
+        3,
+        "Trail runner who will absolutely stop for a pastry halfway.",
+        "like",
+        "Outdoorsy, close by and wants something serious.",
+    ),
+    (
+        "dani",
+        "Dani",
+        "bumble",
+        28,
+        7,
+        "ER nurse. Dark humour, soft heart, strong coffee.",
+        "like",
+        "Looking for a relationship, and her humour matches yours.",
+    ),
+    (
+        "jules",
+        "Jules",
+        "hinge",
+        31,
+        11,
+        "Ceramicist and part-time DJ. Sundays are for the flea market.",
+        "like",
+        "Creative and curious; a little further out.",
+    ),
+    (
+        "rosa",
+        "Rosa",
+        "bumble",
+        27,
+        2,
+        "New in town. Show me your favourite bodega cat.",
+        "like",
+        "Lives two miles away and is looking for something long-term.",
+    ),
+    (
+        "hana",
+        "Hana",
+        "hinge",
+        33,
+        5,
+        "Climbing gym regular, bad at chess, good at road trips.",
+        "like",
+        "Climbs like you do, and wants kids someday too.",
+    ),
+    (
+        "beth",
+        "Beth",
+        "bumble",
+        29,
+        60,
+        "Just here to see what's out there, nothing serious.",
+        "pass",
+        "Wants something casual, and lives an hour away.",
+    ),
+    (
+        "mila",
+        "Mila",
+        "hinge",
+        26,
+        4,
+        "Grad student in marine biology. Will talk about octopuses for hours.",
+        "like",
+        "Curious and close by; you both list the ocean.",
+    ),
+    (
+        "sage",
+        "Sage",
+        "bumble",
+        32,
+        8,
+        "Yoga teacher, home cook, weekend camper.",
+        "like",
+        "Active outdoors and looking for a partner.",
+    ),
+    (
+        "tess",
+        "Tess",
+        "hinge",
+        30,
+        14,
+        "Social smoker, full-time adventurer.",
+        "pass",
+        "Smokes, which is one of your dealbreakers.",
+    ),
+    (
+        "cleo",
+        "Cleo",
+        "hinge",
+        28,
+        6,
+        "Lawyer by day, salsa dancer by night. Teach me your best joke.",
+        "like",
+        "Wants something serious; her prompts are playful like yours.",
+    ),
 ]
+
+# What each swipe profile's dating app shows beyond the bio (`MatchProfile` in app/cards.py): Hinge shows prompts,
+# Bumble mostly facts, as the apps themselves do.
+CANDIDATE_PROFILES: dict[str, dict] = {
+    "ava": {
+        "job": "Bookseller", "city": "Park Slope",
+        "facts": ["5'6\"", "Never smokes", "Wants kids someday", "Cat person"],
+        "prompts": [
+            {"question": "The key to my heart is", "answer": "A well-chosen paperback and a good sandwich"},
+            {"question": "I'll fall for you if", "answer": "You have strong opinions on the Oxford comma"},
+            {"question": "My simple pleasures", "answer": "Rainy days, a window seat, the next chapter"},
+        ],
+    },
+    "noah": {
+        "job": "Financial analyst", "school": "Cornell", "city": "Hoboken",
+        "facts": ["6'1\"", "Sometimes drinks", "Relationship", "Skiing", "Hiking"],
+    },
+    "lena": {
+        "job": "Bartender", "city": "Bushwick",
+        "facts": ["5'5\"", "Drinks often", "Something casual"],
+        "prompts": [{"question": "I'm looking for", "answer": "Someone fun for the summer, no strings"}],
+    },
+    "zoe": {
+        "job": "Veterinary technician", "city": "Williamsburg",
+        "facts": ["5'7\"", "Never smokes", "Wants kids", "Dog person"],
+        "prompts": [
+            {"question": "We'll get along if", "answer": "You can name a 90s one-hit wonder on the spot"},
+            {"question": "My most irrational fear", "answer": "Losing trivia on a geography question"},
+            {"question": "A perfect first date", "answer": "Margaritas, then the dog park with Biscuit"},
+        ],
+    },
+    "eli": {
+        "job": "Park ranger", "city": "Beacon",
+        "facts": ["5'11\"", "Never smokes", "Relationship", "Hiking", "Camping"],
+    },
+    "nina": {
+        "job": "Pastry chef", "city": "Astoria",
+        "facts": ["5'3\"", "Never smokes", "Open to kids"],
+        "prompts": [
+            {"question": "I geek out on", "answer": "Sourdough hydration ratios. Sorry in advance"},
+            {"question": "Together, we could", "answer": "Throw a dinner party with too much bread"},
+        ],
+    },
+    "omar": {
+        "job": "Podcast producer", "city": "Crown Heights",
+        "facts": ["5'10\"", "Sometimes drinks", "Relationship", "Cycling", "Karaoke"],
+    },
+    "kira": {
+        "job": "Freelance photographer", "city": "Lower East Side",
+        "facts": ["5'8\"", "Something casual", "Travel"],
+        "prompts": [{"question": "This year, I really want to", "answer": "Surf every day in Canggu"}],
+    },
+    "theo": {
+        "job": "Architect", "school": "Pratt", "city": "Fort Greene",
+        "facts": ["6'0\"", "Never smokes", "Relationship", "Wants kids", "Design"],
+    },
+    "ivy": {
+        "job": "Sound engineer", "city": "Greenpoint",
+        "facts": ["5'6\"", "Smokes", "Drinks often"],
+        "prompts": [{"question": "My ideal Sunday", "answer": "Waking up at 2 pm, no apologies"}],
+    },
+    "maren": {
+        "job": "Physical therapist", "city": "Prospect Heights",
+        "facts": ["5'8\"", "Never smokes", "Wants kids someday", "Dog person"],
+        "prompts": [
+            {"question": "I'm convinced that", "answer": "Every long run deserves a croissant"},
+            {"question": "Green flags I look out for", "answer": "You say yes to a 6 am hike"},
+            {"question": "Two truths and a lie", "answer": "I've run a marathon, I hate cinnamon, I own 11 plants"},
+        ],
+    },
+    "dani": {
+        "job": "ER nurse", "school": "Hunter College", "city": "Harlem",
+        "facts": ["5'4\"", "Sometimes drinks", "Relationship", "Coffee", "True crime"],
+    },
+    "jules": {
+        "job": "Ceramicist", "city": "Ridgewood",
+        "facts": ["5'9\"", "Never smokes", "Open to kids"],
+        "prompts": [
+            {"question": "Let's debate this topic", "answer": "Vinyl sounds better and I can prove it"},
+            {"question": "I'll pick the bar if", "answer": "You pick the flea market stall"},
+        ],
+    },
+    "rosa": {
+        "job": "UX researcher", "city": "Carroll Gardens",
+        "facts": ["5'3\"", "Never smokes", "Relationship", "Cats", "Brunch"],
+    },
+    "hana": {
+        "job": "Software engineer", "school": "Columbia", "city": "Gowanus",
+        "facts": ["5'5\"", "Never smokes", "Wants kids", "Climbing"],
+        "prompts": [
+            {"question": "My greatest strength", "answer": "Packing a car for a road trip like it's Tetris"},
+            {"question": "You should leave a comment if", "answer": "You know a crag within two hours of the city"},
+            {"question": "I want someone who", "answer": "Will belay me and also let me win at chess, sometimes"},
+        ],
+    },
+    "beth": {
+        "job": "Real estate agent", "city": "Stamford",
+        "facts": ["5'7\"", "Drinks often", "Something casual"],
+    },
+    "mila": {
+        "job": "Marine biology PhD student", "school": "NYU", "city": "East Village",
+        "facts": ["5'2\"", "Never smokes", "Open to kids", "Vegetarian"],
+        "prompts": [
+            {"question": "I geek out on", "answer": "Octopuses. They have three hearts and no patience"},
+            {"question": "Weirdest gift I have given or received", "answer": "A jar of sand from every beach I've visited"},
+        ],
+    },
+    "sage": {
+        "job": "Yoga teacher", "city": "Ditmas Park",
+        "facts": ["5'6\"", "Never smokes", "Relationship", "Camping", "Cooking"],
+    },
+    "tess": {
+        "job": "Travel writer", "city": "Chelsea",
+        "facts": ["5'7\"", "Smokes socially", "Something casual"],
+        "prompts": [{"question": "My most spontaneous moment", "answer": "Booked a one-way to Lisbon on a Tuesday"}],
+    },
+    "cleo": {
+        "job": "Associate at a law firm", "school": "Fordham Law", "city": "Upper West Side",
+        "facts": ["5'5\"", "Sometimes drinks", "Wants kids someday", "Dancing"],
+        "prompts": [
+            {"question": "Do you agree or disagree that", "answer": "Salsa is a better first date than drinks"},
+            {"question": "The quickest way to my heart", "answer": "A joke so bad it's good"},
+            {"question": "I'm known for", "answer": "Closing arguments at the dinner table"},
+        ],
+    },
+}
 
 
 def _remove_swipes(db: Connection, user_id: int) -> None:
@@ -425,9 +711,9 @@ def seed_swipes(db: Connection, user_id: int) -> dict[str, int]:
             text(
                 """
                 INSERT INTO swipe_candidates (user_id, app, profile_id, name, bio, photos, age, distance_mi,
-                                              suggestion, reason, source)
+                                              profile, suggestion, reason, source)
                 VALUES (:user_id, :app, :profile_id, :name, :bio, CAST(:photos AS jsonb), :age, :distance,
-                        :suggestion, :reason, 'model')
+                        CAST(:profile AS jsonb), :suggestion, :reason, 'model')
                 RETURNING id
                 """
             ),
@@ -440,6 +726,7 @@ def seed_swipes(db: Connection, user_id: int) -> dict[str, int]:
                 "photos": json.dumps(_media(key, wide=False)),
                 "age": age,
                 "distance": distance,
+                "profile": json.dumps({"bio": bio, "age": age, "distance_mi": distance, **CANDIDATE_PROFILES[key]}),
                 "suggestion": suggestion,
                 "reason": reason,
             },

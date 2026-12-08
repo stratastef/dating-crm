@@ -414,6 +414,9 @@ struct SwipeCandidate: Codable, Identifiable, Hashable {
     /// Nil when the dating app does not say.
     var age: Int? = nil
     var distanceMi: Int? = nil
+    /// What the dating app shows beyond the bio (job, facts, prompts), as a match's card keeps it. Nil from an older
+    /// server.
+    var profile: MatchProfile? = nil
     /// The Super Like proposed for this profile, while it waits for the user's answer.
     var paidItem: PaidItem? = nil
 
