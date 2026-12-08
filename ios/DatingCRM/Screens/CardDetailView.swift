@@ -126,8 +126,8 @@ struct CardDetailView: View {
         .autosave(Edits(card), saved: Edits(saved)) { await save($0) }
         .task { await load() }
         .task { persona = try? await client.persona(cardID: card.id) }
-        .sensoryFeedback(.alert, trigger: handoverFired)
-        .sensoryFeedback(.selection, trigger: editingDraft) { _, editing in editing }
+        .haptic(.alert, trigger: handoverFired)
+        .haptic(.tick, trigger: editingDraft) { _, editing in editing }
     }
 
     private static let headerHeight: CGFloat = 340

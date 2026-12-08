@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The user's own things, opening with the Dashboard headline: autopilot controls, preferences, connected apps, calendar,
-/// profile (photos, bios and prompts, voice), notifications, privacy, the activity log, find and purge, and Sign out.
+/// profile (photos, bios and prompts, voice), notifications, the Haptics switch, privacy, the activity log, find and
+/// purge, and Sign out.
 struct YouView: View {
     let client: APIClient
     let signOut: () async throws -> Void
@@ -12,6 +13,8 @@ struct YouView: View {
     @State private var signOutError: String?
     // Until it loads, the row is the headline's skeleton, so the list does not jump when it comes in.
     @State private var dashboard: Dashboard?
+    /// The Haptics switch (`HapticsSetting`): kept on this phone only.
+    @AppStorage(HapticsSetting.key) private var haptics = true
     @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
 
     // `DCRM_OPEN=voice` pushes that screen on launch, for scripted simulator checks (see `Session.init`).
@@ -45,6 +48,10 @@ struct YouView: View {
             }
             Section {
                 NavigationLink("Notifications") { NotificationsView(client: client) }
+                Toggle("Haptics", isOn: $haptics)
+                    // Under the root `.tint(.primary)` an "on" switch is white on white in dark mode.
+                    .tint(.green)
+                    .onChange(of: haptics) { _, on in if on { Haptics.play(.press) } }  // so the user feels it is on
                 NavigationLink("Privacy") { PrivacyView(client: client) }
                 NavigationLink("Activity log") { ActivityLogView(client: client) }
                 NavigationLink("Find and purge") { PurgeView(client: client) }

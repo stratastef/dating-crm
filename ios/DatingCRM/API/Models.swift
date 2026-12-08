@@ -181,7 +181,7 @@ struct SetupSummary: Codable, Equatable {
 
 /// One setup step, in the order setup runs them, and whether it is done.
 struct SetupStep: Codable, Equatable {
-    enum Step: String, Codable {
+    enum Step: String, Codable, CaseIterable {
         case datingApps = "dating_apps"
         case calendar, voice, preferences
         case swipeLayoutAndAutonomy = "swipe_layout_and_autonomy"

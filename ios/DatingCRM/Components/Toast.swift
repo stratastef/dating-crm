@@ -66,7 +66,7 @@ private struct ToastPresenter: ViewModifier {
             }
             .animation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2), value: toast?.id)
             // On the content, which stays: Undo hides the toast at once.
-            .sensoryFeedback(.tap, trigger: undone)
+            .haptic(.tap, trigger: undone)
     }
 }
 

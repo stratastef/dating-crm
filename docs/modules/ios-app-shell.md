@@ -49,23 +49,42 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `.skeleton()`, `Shimmer`, `SkeletonBar`, `SkeletonRow(kind:)`, `SkeletonRows(kind:count:)`, `SkeletonBubbles`, `SkeletonHeadline`, `SkeletonPhotoCard`, `.skeleton` | `Skeleton.swift` | Skeleton loading, in place of a spinner, on a first load only (a reload keeps what shows): grey shapes (`secondarySystemFill`, light and dark) where the content will land, so nothing jumps when it comes in. One light band sweeps across every shape on screen together; with `motionReduced` the shapes hold still. `.skeleton()` makes any shape shimmer, reads "Loading" once to VoiceOver and lets taps through. Row kinds: `.card` (`CardRow`'s shape), `.toggle`, `.text`, `.link`. Screens show a skeleton while their data is nil and there is no error; the error row replaces it. |
 | `StatusStrip(client:tab:)` | `StatusStrip.swift` | The status strip, as a modifier on the `TabView`: its bottom accessory while `GET /status` has a message. Only `MainTabView` uses it. |
 | `\.motionReduced` | `Motion.swift` | True with Reduce Motion or Low Power Mode on. Read it before any spring, ring or color field and use a fade instead. |
-| `.tick`, `.tap`, `.press`, `.thud`, `.done`, `.alert`, `.fail`; `Haptic` and `.haptic(_:)` | `Haptics.swift` | The haptics vocabulary as `SensoryFeedback` names (see "Splash and haptics"). Where one view plays several, set `haptic = Haptic(.press)` in the action and put `.haptic(haptic)` on a view that stays on screen. |
-| `HourRing.play()` | `HourRing.swift`, `HourRing.ahap` | The hour: the one Core Haptics pattern. Silent on hardware without haptics. |
+| `.tick`, `.tap`, `.press`, `.thud`, `.done`, `.alert`, `.fail`, `.count`; `Haptic`, `.haptic(_:)` and `.haptic(_:trigger:condition:)` | `Haptics.swift` | The haptics vocabulary as `SensoryFeedback` names (see "Splash and haptics"). Where one view plays several, set `haptic = Haptic(.press)` in the action and put `.haptic(haptic)` on a view that stays on screen. For one haptic on a value, `.haptic(.done, trigger: value)`. Never call `.sensoryFeedback` directly: `.haptic` is what the Haptics switch silences. |
+| `HapticsSetting` | `Haptics.swift` | The Haptics switch under You (`@AppStorage("haptics")`, on by default, this phone only). |
+| `HourRing.play()` | `HourRing.swift`, `HourRing.ahap` | The hour: the one Core Haptics pattern. Silent on hardware without haptics and with the Haptics switch off. |
 | `Splash(ready:finish:)` | `Splash.swift` | The animated splash. Only `DatingCRMApp` uses it. |
+| `Welcome(newAccount:finish:)` | `Welcome.swift` | The welcome after a sign-in. Only `DatingCRMApp` uses it. |
 | `GuidedTour`, `GuidedTourCard(index:haptic:finish:)` | `GuidedTour.swift` | The guided tour's steps and its card. Only `MainTabView` hosts it (see "Guided tour"). |
 
-Type: SF Pro text styles. New York (`.fontDesign(.serif)`) only for explanations, empty states, setup and monograms.
+## Type and spacing
+
+`Typography.swift` holds the scale and the spacing steps. Each screen has one header and at most one hero number, and the sizes step down from there:
+
+| Role | Font | Use |
+| --- | --- | --- |
+| display | `.display(size:)`: SF Pro Rounded bold, 64 pt scaled with Dynamic Type | The one hero number on a screen (Today's count) |
+| pageTitle | `.pageTitle`: New York semibold, `title` | A screen's header when it has no navigation title (Today's greeting). Other screens use the navigation title |
+| lede | `.lede`: New York, `body` | A warm line under the header, explanations, empty states, setup |
+| section | `.headline` | Section headers, row titles |
+| body | `.body` | Running text |
+| meta | `.subheadline` in `.secondaryText` | Second lines, times, counts |
+| caption | `.caption` | Small print, chat timestamps |
+
+SF Pro carries the facts and New York the voice: New York only for the greeting, explanations, empty states, setup and monograms. Gaps between blocks come from `Space` (4, 8, 12, 16, 24, 32 pt), never in-between values.
 
 ## Splash and haptics
 
 Both follow `docs/brand/motion-and-haptics.md`.
 
 - **Splash.** `DatingCRMApp` lays `Splash` over the app on a cold launch: its state lives as long as the process, so a resume never shows it. The generated launch screen stays blank. The ring draws, the dot lands, the wordmark rises (New York stands in for Newsreader, which the app does not bundle). It fades out once the whole animation has played (the wordmark is up at 1080 ms) and the finished mark has held 600 ms, and Today's first load is over (`\.todayLoaded`), at 1.68 s at the latest. With no Today to wait for (sign-in, setup) it goes as soon as the animation has played. The clock and the animation start when the app is active, not when the view first appears, since on a cold launch iOS can still be showing the launch screen then. The fade out takes 450 ms: the splash fades itself, and `DatingCRMApp` removes it once it is invisible (an animation around the app-level state was lost, so it vanished in one frame). With motion reduced (Reduce Motion or Low Power Mode): the finished mark holds for 600 ms, then one 300 ms fade. Haptic: the hour (`HourRing`) starts 290 ms in, so its full tap lands with the dot at 740 ms; with motion reduced, one soft tap.
-- **Haptics.** `.sensoryFeedback` on the view that changes, played on the tap, not on the server's answer. Sign-in's done and fail follow the server. Done plays at the app root: sign-in is gone by then.
+- **Welcome.** Right after a sign-in (never a launch that restores the session), `DatingCRMApp` lays `Welcome` over the app for 2.6 s; a tap ends it. The mark draws at the splash's size, the dot lands at 450 ms and sends out three accent ripples, then "Welcome to Goodhour" (a new account, before setup) or "Welcome back" rises. A new account gets the hour, in step with the ring; a returning sign-in gets done. VoiceOver announces the greeting. With motion reduced: the finished mark and greeting, faded in and out; the haptic still plays.
+- **Haptics.** `.haptic` on the view that changes, played on the tap, not on the server's answer. Sign-in's done and fail follow the server. Done plays at the app root: sign-in is gone by then. Everything goes through the Haptics switch under You (Settings), which plays a press when turned on; the iPhone's System Haptics and Vibration switches still win. `.haptic` plays through UIKit's feedback generators (`Haptics.play`), not `sensoryFeedback`, which did not play on the owner's iPhone from the tab view and the app root.
 
 | Moment | Haptic | Where |
 | --- | --- | --- |
 | Sign-in code accepted / refused | done / fail | `DatingCRMApp` / `SignInView` |
+| A sign-in that created the account | hour, with the welcome | `Welcome` |
+| Each step of Today's count rolling up once per launch | count (soft impact, 0.7) | `TodayView` |
 | The user clears the last item in Review | done | `QueueView` (`ReviewQueue.cleared`; a load that comes back empty does not count) |
 | Send, Send at, Retry, Send now, Take over, Like | press | Review items, `DraftComposer`, `HandoverBanner`, `SwipeView` |
 | Copy, Dismiss, Clear, Hold, Hand back, Pass, Undo | tap | Review items, `DraftComposer`, `HandoverBanner`, `SwipeView`, the toast's Undo |
@@ -78,7 +97,7 @@ Both follow `docs/brand/motion-and-haptics.md`.
 | Approve a paid item | thud | Review, Swipe's Super Like |
 | The strip starts to say the AI budget is reached or a connector signed out | fail | `StatusStrip`, not on the first load |
 
-Silent: scrolling, navigation, tab switches, the Pipeline's rows moving and anything autopilot does in the background. The Simulator plays no haptics, so each row is a manual check on an iPhone.
+Silent: a reload changing Today's count, scrolling, navigation, tab switches, the Pipeline's rows moving and anything autopilot does in the background. The Simulator plays no haptics, so each row is a manual check on an iPhone.
 
 ## Screens
 
