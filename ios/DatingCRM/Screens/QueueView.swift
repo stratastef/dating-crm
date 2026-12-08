@@ -16,7 +16,6 @@ struct QueueView: View {
     @State private var candidate: Int?
     /// The profile grows out of the tapped item and shrinks back into it.
     @Namespace private var zoom
-    @State private var position = ScrollPosition(edge: .top)
 
     init(client: APIClient) {
         self.client = client
@@ -84,7 +83,6 @@ struct QueueView: View {
             }
             .padding(.horizontal, 14)
         }
-        .scrollPosition($position)
         .navigationTitle("Review")
         .navigationDestination(for: Card.self) { card in
             CardDetailView(client: client, card: card) { _ in }
@@ -105,24 +103,12 @@ struct QueueView: View {
         .refreshable {
             // The load has its own task, so a view update during the refresh cannot cancel it.
             await Task { await review.load() }.value
-            settle()
         }
         .task { await review.load() }
         .toast($toast)
         .haptic(haptic)
         // The user cleared the last waiting item: Today's count is at zero.
         .haptic(.done, trigger: review.cleared)
-    }
-}
-
-extension QueueView {
-    /// After a refresh: once the spinner has gone, the list springs back to the top if it is still pulled down,
-    /// whatever left it there. A refresh only starts at the top, so this never moves the user's place.
-    private func settle() {
-        Task {
-            try? await Task.sleep(for: .milliseconds(450))
-            withAnimation(.snappy) { position.scrollTo(edge: .top) }
-        }
     }
 }
 
