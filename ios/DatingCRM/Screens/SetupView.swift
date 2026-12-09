@@ -304,13 +304,7 @@ private struct SetupPageView: View {
         case .pastChats: PastChatsStep(model: model)
         case .voice: VoiceStep(model: model)
         case .autonomy: AutonomyStep(model: model)
-        case .swipeLayout:
-            ForEach(SwipeLayout.allCases) { layout in
-                ChoiceRow(title: layout.title, detail: layout.summary, selected: model.shownLayout == layout) {
-                    Task { await model.chooseLayout(layout) }
-                }
-                if layout != SwipeLayout.allCases.last { Divider() }
-            }
+        case .swipeLayout: SwipeLayoutStep(model: model)
         case .datingApps: DatingAppsStep(model: model)
         case .calendar: CalendarStep(model: model)
         case .done: DoneSummary(model: model)
@@ -366,6 +360,34 @@ private struct VoiceStep: View {
             Text("Your questions didn't load. Skip this one: it stays under You.")
                 .foregroundStyle(.secondaryText)
                 .padding(.vertical, 12)
+        }
+    }
+}
+
+/// The two Swipe layouts side by side, each with a moving preview of what it looks like. At accessibility text sizes
+/// the tiles would not fit beside each other, so they become plain answers.
+private struct SwipeLayoutStep: View {
+    @Bindable var model: SetupModel
+
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        if size.isAccessibilitySize {
+            ForEach(SwipeLayout.allCases) { layout in
+                ChoiceRow(title: layout.title, detail: layout.summary, selected: model.shownLayout == layout) {
+                    Task { await model.chooseLayout(layout) }
+                }
+                if layout != SwipeLayout.allCases.last { Divider() }
+            }
+        } else {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(SwipeLayout.allCases) { layout in
+                    SwipeLayoutChoice(layout: layout, selected: model.shownLayout == layout) {
+                        Task { await model.chooseLayout(layout) }
+                    }
+                }
+            }
+            .padding(.vertical, 10)
         }
     }
 }
