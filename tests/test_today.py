@@ -164,6 +164,7 @@ def test_the_time_zone_the_app_sends_is_stored_and_used_for_the_next_request(cli
 
 def test_a_snoozed_card_keeps_its_date_on_today_and_nothing_else_until_it_wakes(app, client, clock):
     connect(client, app)
+    client.patch("/settings", json={"time_zone": "America/New_York"})  # Wednesday 23:30: the date is Thursday
     priya = booked(app, client, "Priya", datetime(2026, 11, 26, 19, tzinfo=UTC))
     zoe = card(client, "Zoe", stage="dated")
     ada = card(client, next_action="Send the museum link", due_date="2026-11-25")
