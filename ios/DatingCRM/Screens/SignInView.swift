@@ -130,15 +130,14 @@ struct SignInView: View {
                     .frame(maxWidth: column)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 12)
-                    .padding(.bottom, keyboard.overlap > 0 ? keyboard.overlap + keyboardGap : homeIndicator + keyboardGap)
+                    // The layout still stops at the home indicator's safe area, which the keyboard covers: subtract it.
+                    .padding(.bottom, max(keyboard.overlap - homeIndicator, 0) + keyboardGap)
                     .opacity(panelShown ? 1 : 0)
                     .offset(y: panelShown || motionReduced ? 0 : 24)
                     .allowsHitTesting(panelShown)
                     .animation(.spring(duration: 0.45, bounce: 0.15), value: panelShown)
             }
             .padding(.horizontal, 10)
-            // The bottom is ours: the panel pads itself off the keyboard's real top.
-            .ignoresSafeArea(.container, edges: .bottom)
         }
     }
 
