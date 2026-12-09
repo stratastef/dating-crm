@@ -30,8 +30,6 @@ struct SwipeView: View {
     @State private var haptic: Haptic?
     /// Agreements with Goodhour in a row, for the deck's streak.
     @State private var streak = 0
-    /// The pile the last swipe came from, outlined in the deck's pile counters.
-    @State private var lastPile: SwipeSuggestion?
     /// A batch just sent from the sorted grid: its faces fly into the ring while Undo is on offer.
     @State private var sending: [SwipeCandidate]?
 
@@ -160,7 +158,7 @@ struct SwipeView: View {
                 ErrorRow(text: error) { await refresh() }
             }
             if !batch.isEmpty {
-                PileCounters(batch: batch, decided: decided, current: dealt.first?.suggestion ?? lastPile)
+                ProgressStrip(batch: batch, decided: decided)
                     // Out before the notice comes in, back after it has gone: the two never show at once.
                     .opacity(notice == nil ? 1 : 0)
                     .animation(notice == nil ? .easeIn(duration: 0.15).delay(0.15) : .easeOut(duration: 0.15),
@@ -339,7 +337,6 @@ struct SwipeView: View {
                 batch = fresh
                 decided = [:]
                 streak = 0
-                lastPile = nil
             }
             candidates = fresh
             error = nil
@@ -358,10 +355,9 @@ struct SwipeView: View {
         withAnimation(.snappy) { candidates.removeAll { ids.contains($0.id) } }
         held.formUnion(ids)
         for (candidate, swipe) in decisions { decided[candidate.id] = swipe }
-        let streakBefore = streak, pileBefore = lastPile
+        let streakBefore = streak
         if decisions.count == 1, let first = decisions.first {
             streak = first.candidate.suggestion.swipe == first.swipe ? streak + 1 : 0
-            lastPile = first.candidate.suggestion
         }
         // A batch from the sorted grid: its liked faces fly into the ring while Undo is on offer.
         let likedFaces = decisions.filter { $0.swipe == .like }.map(\.candidate)
@@ -378,7 +374,6 @@ struct SwipeView: View {
             held.subtract(ids)
             for id in ids { decided[id] = nil }
             streak = streakBefore
-            lastPile = pileBefore
             sending = nil
             restore(decisions.map(\.candidate))
         }
@@ -462,40 +457,54 @@ struct SwipeView: View {
     }
 }
 
-/// The deck's pile counters (mockup H1): "♥ 5 of 8", "✕ 2 of 4", "? 0 of 2" in three glass capsules, counting up
-/// as the user gets through each pile Goodhour sorted the batch into. The pile of the card on top is outlined.
-private struct PileCounters: View {
+/// The deck's progress (Stefan's pick over the mockup's three pills): one slim bar, white for likes, grey for passes,
+/// amber for answered "not sure" ones, and a legend under it: "♥ 5 liked  ✕ 2 passed  ? 2 to answer   7 of 14".
+private struct ProgressStrip: View {
     let batch: [SwipeCandidate]
     let decided: [Int: Swipe]
-    /// The pile of the card on top now, outlined.
-    let current: SwipeSuggestion?
-
-    private static let piles: [(SwipeSuggestion, String)] = [(.like, "heart.fill"), (.pass, "xmark"),
-                                                             (.unsure, "questionmark")]
 
     var body: some View {
-        HStack(spacing: 7) {
-            ForEach(Self.piles, id: \.0) { pile, symbol in
-                let people = batch.filter { $0.suggestion == pile }
-                let done = people.filter { decided[$0.id] != nil }.count
-                HStack(spacing: 5) {
-                    Image(systemName: symbol).font(.footnote.weight(.bold))
-                    Text("\(done)").font(.subheadline.weight(.bold)).contentTransition(.numericText())
-                    Text("of \(people.count)").font(.caption).foregroundStyle(.secondaryText)
+        let likes = decided.values.filter { $0 == .like }.count
+        let passes = decided.values.filter { $0 == .pass }.count
+        let answered = batch.filter { $0.suggestion == .unsure && decided[$0.id] != nil }.count
+        // In the bar, an answered "not sure" shows amber, whichever way it went.
+        let barLikes = batch.filter { $0.suggestion != .unsure && decided[$0.id] == .like }.count
+        let barPasses = batch.filter { $0.suggestion != .unsure && decided[$0.id] == .pass }.count
+        let unsure = batch.filter { $0.suggestion == .unsure && decided[$0.id] == nil }.count
+        let total = max(batch.count, 1)
+        VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                HStack(spacing: 0) {
+                    Color.primary.frame(width: width * CGFloat(barLikes) / CGFloat(total))
+                    Color.unsure.frame(width: width * CGFloat(answered) / CGFloat(total))
+                    Color.secondaryText.frame(width: width * CGFloat(barPasses) / CGFloat(total))
+                    Spacer(minLength: 0)
                 }
-                .foregroundStyle(pile == .unsure ? Color.unsure : Color.primary)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .glassEffect(.regular, in: .rect(cornerRadius: 14))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14).strokeBorder(pile == .unsure ? Color.unsure : Color.primary, lineWidth: current == pile ? 2 : 0)
-                }
-                .scaleEffect(current == pile ? 1.04 : 1)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(pile.title): \(done) of \(people.count)")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(uiColor: .tertiarySystemFill))
+                .clipShape(.capsule)
             }
+            .frame(height: 6)
+            HStack(spacing: 12) {
+                Label("\(likes) liked", systemImage: "heart.fill")
+                Label("\(passes) passed", systemImage: "xmark")
+                if unsure > 0 {
+                    Label("\(unsure) to answer", systemImage: "questionmark").foregroundStyle(Color.unsure)
+                }
+                Spacer(minLength: 0)
+                Text("\(decided.count) of \(batch.count)").monospacedDigit()
+            }
+            .font(.caption)
+            .labelStyle(.titleAndIcon)
+            .foregroundStyle(.secondaryText)
+            .contentTransition(.numericText())
         }
+        .padding(.horizontal, 6)
+        .frame(minHeight: 40)
         .animation(.snappy, value: decided)
-        .animation(.snappy, value: current)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(decided.count) of \(batch.count) done: \(likes) liked, \(passes) passed, \(unsure) to answer")
     }
 }
 
