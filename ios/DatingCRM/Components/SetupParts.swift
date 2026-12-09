@@ -280,12 +280,14 @@ struct SetupGlow: View {
 }
 
 extension View {
-    /// The setup panel's Liquid Glass: the answers and Continue together at the bottom of each page.
+    /// The setup panel's Liquid Glass: the answers and Continue together at the bottom of each page. The glass is on
+    /// a clear layer of its own behind the content: glass on the content turns the black Continue capsule grey (as in
+    /// `GuidedTour` and `DraftComposer`).
     func setupPanel() -> some View {
         padding(.horizontal, 16)
             .padding(.top, 6)
             .padding(.bottom, 12)
-            .glassEffect(.regular, in: .rect(cornerRadius: 32))
+            .background { Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 32)) }
     }
 }
 
@@ -305,7 +307,9 @@ struct ChoiceRow: View {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(selected ? Color.primary : Color.secondaryText)
-                    .contentTransition(.symbolEffect(.replace))
+                    // Swaps at once: an animated replace left the old check on for a beat after another was picked.
+                    .contentTransition(.identity)
+                    .transaction { $0.animation = nil }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                     if let detail {
