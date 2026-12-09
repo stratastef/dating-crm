@@ -362,7 +362,7 @@ private struct SetupPageView: View {
                 ? "Thanks. I'll learn most from the chats that led somewhere."
                 : "Now, how much should I do without asking?"
         case .swipeLayout:
-            "Two ways to go through profiles. Pick the one that feels easier."
+            "I sort every profile first. Do you want to swipe through my calls, or check them all at once?"
         case .datingApps:
             "Connect your dating app so I can sync your matches and send from here."
         case .calendar:
@@ -414,13 +414,7 @@ private struct SetupPageView: View {
         case .pastChats: PastChatsStep(model: model)
         case .voice: VoiceStep(model: model)
         case .autonomy: AutonomyStep(model: model)
-        case .swipeLayout:
-            ForEach(SwipeLayout.allCases) { layout in
-                ChoiceRow(title: layout.title, detail: layout.summary, selected: model.swipeLayout == layout) {
-                    Task { await model.chooseLayout(layout) }
-                }
-                if layout != SwipeLayout.allCases.last { Divider() }
-            }
+        case .swipeLayout: SwipeLayoutStep(model: model)
         case .datingApps: DatingAppsStep(model: model)
         case .calendar: CalendarStep(model: model)
         case .done: DoneSummary(model: model)
@@ -740,6 +734,34 @@ private struct ChipQuestion: View {
             options.append(option)
         }
         answer = SetupModel.answer(picking: options, from: choices.options, own: current.own)
+    }
+}
+
+/// The two Swipe layouts side by side, each with a moving preview of what it looks like. At accessibility text sizes
+/// the tiles would not fit beside each other, so they become plain answers.
+private struct SwipeLayoutStep: View {
+    @Bindable var model: SetupModel
+
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        if size.isAccessibilitySize {
+            ForEach(SwipeLayout.allCases) { layout in
+                ChoiceRow(title: layout.title, detail: layout.summary, selected: model.swipeLayout == layout) {
+                    Task { await model.chooseLayout(layout) }
+                }
+                if layout != SwipeLayout.allCases.last { Divider() }
+            }
+        } else {
+            EqualTiles(spacing: 10) {
+                ForEach(SwipeLayout.allCases) { layout in
+                    SwipeLayoutChoice(layout: layout, selected: model.swipeLayout == layout) {
+                        Task { await model.chooseLayout(layout) }
+                    }
+                }
+            }
+            .padding(.vertical, 10)
+        }
     }
 }
 
