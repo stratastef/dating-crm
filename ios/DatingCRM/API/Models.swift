@@ -63,6 +63,9 @@ struct Card: Codable, Identifiable, Hashable {
     var createdAt: Date?
     /// No message from either side for the user's set number of days. A flag, not a stage.
     var stalled = false
+    /// Snoozed from the Pipeline: until then the card is in the Snoozed group and off Today. A message from the match
+    /// wakes it. Nil when not snoozed or from an older server; a past time means nothing.
+    var snoozedUntil: Date?
     /// The newest message, from either side; nil when there are none.
     var lastMessage: LastMessage?
     /// A hot lead, as the review queue has it.
@@ -96,6 +99,15 @@ struct Card: Codable, Identifiable, Hashable {
 
     /// True when the card is in Dated and has no rating yet: the app then asks for one.
     var needsDateRating: Bool { stage == .dated && dateRating == nil }
+
+    /// Snoozed now: `snoozedUntil` is still ahead.
+    func isSnoozed(now: Date = .now) -> Bool { snoozedUntil.map { $0 > now } ?? false }
+
+    /// Where an Archived card goes back to: the last stage it reached before, by `stageDates`; Chatting when unknown.
+    var stageBeforeArchive: Stage {
+        let reached = (stageDates ?? [:]).compactMap { name, at in Stage(rawValue: name).map { ($0, at) } }
+        return reached.filter { $0.0 != .archived }.max { $0.1 < $1.1 }?.0 ?? .chatting
+    }
 
     /// When the card last moved into `stage`, if it has been there. The decoder's snake-case strategy also rewrites
     /// dictionary keys ("date_set" arrives as "dateSet"), so both spellings are looked up.
@@ -144,6 +156,7 @@ struct PipelineGroup: Codable, Identifiable, Hashable {
         case "handled_by_autopilot": "Handled by autopilot"
         case "waiting_for_them": "Waiting for them"
         case "texting_off_app": "Texting off-app"
+        case "snoozed": "Snoozed"
         case "archived": "Archived"
         default: group
         }

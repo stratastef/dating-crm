@@ -27,7 +27,7 @@ Stage = Literal["matched", "chatting", "number_swapped", "date_set", "dated", "s
 CARD_COLUMNS = (
     "id, app, external_id, name, stage, stage_changed_at, notes, next_action, due_date, created_at,"
     " stalled_at IS NOT NULL AS stalled, date_rating, date_note, handover, handover_suggestions,"
-    " led_to_date, ai_disclosed, topic, profile, stage_dates"
+    " led_to_date, ai_disclosed, topic, profile, stage_dates, snoozed_until"
 )
 
 # Only cards in these stages can be Stalled. Stalled is a flag (`cards.stalled_at`), not a stage.
@@ -105,6 +105,9 @@ class Card(BaseModel):
     due_date: date | None
     created_at: datetime
     stalled: bool
+    # Snoozed from the Pipeline: until then the card is in the Snoozed group and off Today. Null when not snoozed;
+    # a past time is left as it was and means nothing.
+    snoozed_until: datetime | None
     date_rating: int | None
     date_note: str | None
     # Paused for handover (see `app/handover.py`): `pending`, `taken_over` or null.
@@ -358,6 +361,8 @@ class CardChanges(BaseModel):
     due_date: date | None = None
     date_rating: int | None = Field(default=None, ge=1, le=5)
     date_note: str | None = None
+    # Snooze: the card leaves Waiting for you until then. `null` wakes it.
+    snoozed_until: datetime | None = None
 
     @field_validator("name", "stage", "notes")
     @classmethod
@@ -471,7 +476,7 @@ def insert_message(
     - from either side: autopilot's planned send to the match is dropped;
     - from `me`: the style profile is rewritten from the user's own messages, the card is cut into moments again
       (`app/moments.py`), a pending handover ends, and the card's copied drafts older than the message are `sent`;
-    - from `them`: Stalled is cleared, the handover trigger runs, and chat autopilot is asked to reply.
+    - from `them`: Stalled and a snooze are cleared, the handover trigger runs, and chat autopilot is asked to reply.
 
     Returns the stored message, or None when the user has no such card. `sent_at` defaults to now. A message
     whose `external_id` the card already has raises `IntegrityError`; with `skip_duplicate` it is left alone
@@ -519,8 +524,9 @@ def insert_message(
         )
         return dict(row._mapping)
     # A reply clears Stalled. If it was an old message added late, the next `mark_stalled` run sets the flag again.
+    # It wakes a snoozed card too: the match wrote, so the user should see it.
     db.execute(
-        text("UPDATE cards SET stalled_at = NULL WHERE id = :id AND user_id = :user_id"),
+        text("UPDATE cards SET stalled_at = NULL, snoozed_until = NULL WHERE id = :id AND user_id = :user_id"),
         {"id": card_id, "user_id": user_id},
     )
     # shortcut: Jev is called here, inside the request or the sync job, once per sentence and check. Move

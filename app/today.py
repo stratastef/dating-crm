@@ -93,6 +93,9 @@ def today(user: CurrentUser, db: Db):
     ).all()
     cards = summarize(db, user.id, rows)
     by_id = {card.id: card for card in cards}
+    # A card snoozed on the Pipeline keeps its dates on Today and nothing else until it wakes.
+    moment = now()
+    cards = [card for card in cards if card.snoozed_until is None or card.snoozed_until <= moment]
 
     # (day, item) by day. The sort is stable, so on one day dates come first, by time, then next actions.
     timed = sorted(

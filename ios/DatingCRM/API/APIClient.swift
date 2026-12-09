@@ -82,6 +82,11 @@ struct APIClient {
         try await send("PATCH", "cards/\(card.id)", body: Self.encoder.encode(CardChanges(card: card)))
     }
 
+    /// Snoozes the card until `until`: the Pipeline lists it as Snoozed and Today leaves it out. Nil wakes it.
+    func snooze(cardID: Int, until: Date?) async throws -> Card {
+        try await send("PATCH", "cards/\(cardID)", body: Self.encoder.encode(Snooze(snoozedUntil: until?.ISO8601Format())))
+    }
+
     /// Has Claude write a draft for the card: an opener when it has no messages, a reply otherwise. With `aim`, a
     /// draft for that purpose, asked for from the card's Next up card.
     func writeDraft(cardID: Int, aim: DraftAim? = nil) async throws -> Draft {
@@ -644,6 +649,18 @@ private struct Purge: Encodable {
 
 private struct Purged: Decodable {
     let purged: Int
+}
+
+/// `PATCH /cards/{id}` with only `snoozed_until`, sent as null to wake the card.
+private struct Snooze: Encodable {
+    let snoozedUntil: String?
+
+    enum CodingKeys: CodingKey { case snoozedUntil }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(snoozedUntil, forKey: .snoozedUntil)
+    }
 }
 
 private struct CardChanges: Encodable {

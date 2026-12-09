@@ -68,12 +68,13 @@ struct CardDetailView: View {
     /// How Goodhour writes to this match; nil when the server has no personas.
     @State private var persona: PersonaState?
 
-    init(client: APIClient, card: Card, onSaved: @escaping (Card) -> Void) {
+    /// `page` opens the card on that page; nil opens it where its stage says.
+    init(client: APIClient, card: Card, page: Page? = nil, onSaved: @escaping (Card) -> Void) {
         self.client = client
         self.onSaved = onSaved
         _saved = State(initialValue: card)
         _card = State(initialValue: card)
-        _page = State(initialValue: card.stage.chatsInApp ? .chat : .details)
+        _page = State(initialValue: page ?? (card.stage.chatsInApp ? .chat : .details))
     }
 
     var body: some View {

@@ -76,4 +76,45 @@ struct PipelineTests {
         #expect(status(rated) == "Date rated 5/5")
         #expect(status(card("texting_off_app")) == "No next action")
     }
+
+    @Test func aDateToRateAsksHowItWent() {
+        #expect(status(card("waiting_for_you", reason: "rate_date")) == "How was the date?")
+    }
+
+    @Test func snoozedSaysUntilWhen() {
+        var snoozed = card("snoozed")
+        snoozed.snoozedUntil = calendar.date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 9))
+
+        #expect(status(snoozed) == "Snoozed until Sat")
+        #expect(snoozed.isSnoozed(now: now))
+        #expect(!snoozed.isSnoozed(now: snoozed.snoozedUntil!.addingTimeInterval(60)))
+    }
+
+    @Test func aSnoozeEndsAtNineThreeDaysOn() {
+        let end = PipelineView.snoozeEnd(now: now, calendar: calendar)
+
+        #expect(end == calendar.date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 9)))
+    }
+
+    @Test func anArchivedCardGoesBackToTheLastStageItReached() {
+        var archived = card("archived")
+        archived.stage = .archived
+        archived.stageDates = [
+            "matched": now.addingTimeInterval(-9 * 86400), "number_swapped": now.addingTimeInterval(-3 * 86400),
+            "archived": now.addingTimeInterval(-86400),
+        ]
+
+        #expect(archived.stageBeforeArchive == .numberSwapped)
+        #expect(card("archived").stageBeforeArchive == .chatting)
+    }
+
+    @Test func chipsFilterByHotLeadOrApp() {
+        var hot = card("waiting_for_you")
+        hot.hot = true
+        hot.app = "hinge"
+
+        #expect(PipelineFilter.hot.keeps(hot) && !PipelineFilter.hot.keeps(card("waiting_for_you")))
+        #expect(PipelineFilter.app("hinge").keeps(hot) && !PipelineFilter.app("hinge").keeps(card("waiting_for_you")))
+        #expect(PipelineFilter.all.keeps(hot))
+    }
 }
