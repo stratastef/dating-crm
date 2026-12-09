@@ -2,7 +2,8 @@ import SwiftUI
 
 /// One card, as three pages side by side that the user swipes between: Chat, the match's full profile
 /// (`MatchProfileView`), and Details. The navigation bar shows the match's face and name over three dots for the
-/// pages; a tap on it moves between Chat and the profile. Nothing else in the bar opens another view.
+/// pages named under the name (`PageTabs`); a tap on a name shows that page. Nothing else in the bar opens another
+/// view.
 ///
 /// Chat is a clean messenger: a short intro (face, name, how they matched, View profile, Open in the dating app),
 /// the conversation as bubbles and the handover banner at its end. A pending draft sits in the thread as the user's
@@ -11,8 +12,9 @@ import SwiftUI
 /// it, or the whole dock for planned, scheduled, copied and failed sends. Write another shows takes as dashed
 /// bubbles to pick from.
 ///
-/// Details holds the stage, next action, due date, notes, the date's rating and note, and the match read; edits save
-/// as the user makes them. The card opens on Chat in Matched and Chatting and on Details from Number swapped on.
+/// Details is rounded groups: the Next up card (`NextUp`: the plan, how the date went, or where the chat stands), the
+/// next action when Next up is not the plan, the stage track, the rated date, notes and the match read; edits save as
+/// the user makes them. The card opens on Chat in Matched and Chatting and on Details from Number swapped on.
 struct CardDetailView: View {
     enum Page: Int, CaseIterable {
         case chat, profile, details
@@ -35,7 +37,16 @@ struct CardDetailView: View {
     @State private var loaded = false
     @State private var error: String?
     @State private var saveError: String?
-    @State private var askForRating = false
+    /// The When sheet for the plan's day, and iOS's new-event sheet for Add to Calendar.
+    @State private var pickingDay = false
+    @State private var addingToCalendar = false
+    /// The user cleared the plan's day: typing in the next action does not fill it in again.
+    @State private var dayCleared = false
+    /// Next up as it was when the user started typing a next action, so the field does not jump into the plan card.
+    @State private var heldNextUp: NextUp?
+    @FocusState private var nextActionFocused: Bool
+    /// A Next up offer is writing its draft.
+    @State private var drafting = false
     @State private var toast: Toast?
     @State private var needsVoice = false
     @State private var position = ScrollPosition(edge: .bottom)
@@ -78,21 +89,23 @@ struct CardDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Button { showProfile(page == .chat) } label: {
-                    VStack(spacing: 2) {
-                        Avatar(name: card.name, photo: card.leadPhotoUrl, size: 38)
-                        Text(card.name)
-                            .font(.caption.weight(.semibold))
-                            .lineLimit(1)
-                        PageDots(page: page)
+                VStack(spacing: 2) {
+                    Button { showProfile(page == .chat) } label: {
+                        VStack(spacing: 2) {
+                            Avatar(name: card.name, photo: card.leadPhotoUrl, size: 36)
+                            Text(card.name)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                        }
                     }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(card.name), \(page.title)")
-                .accessibilityHint(page == .chat ? "Shows their profile" : "Shows the chat")
-                .accessibilityAdjustableAction { direction in
-                    let next = page.rawValue + (direction == .increment ? 1 : -1)
-                    if let shown = Page(rawValue: next) { withAnimation { page = shown } }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(card.name), \(page.title)")
+                    .accessibilityHint(page == .chat ? "Shows their profile" : "Shows the chat")
+                    .accessibilityAdjustableAction { direction in
+                        let next = page.rawValue + (direction == .increment ? 1 : -1)
+                        if let shown = Page(rawValue: next) { withAnimation { page = shown } }
+                    }
+                    PageTabs(page: $page)
                 }
             }
         }
@@ -102,15 +115,6 @@ struct CardDetailView: View {
             }
         }
         .navigationDestination(isPresented: $needsVoice) { VoiceView(client: client) }
-        .onChange(of: card.stage) {
-            askForRating = card.needsDateRating
-        }
-        .sheet(isPresented: $askForRating) {
-            DateRatingSheet(name: card.name) { rating, note in
-                card.dateRating = rating
-                card.dateNote = note
-            }
-        }
         // On the whole card, not the Details page: swiping to Chat keeps the debounce, leaving saves at once.
         .autosave(Edits(card), saved: Edits(saved)) { await save($0) }
         .task { await load() }
@@ -435,54 +439,305 @@ struct CardDetailView: View {
     }
 
     private var details: some View {
-        List {
-            if let error {
-                ErrorRow(text: error) { await load() }
-            }
-            Section {
-                Picker("Stage", selection: stage) {
-                    ForEach(Stage.allCases) { Text($0.title).tag($0) }
+        let state = heldNextUp ?? NextUp.of(card)
+        return ScrollView {
+            VStack(spacing: Space.m) {
+                if let error {
+                    ErrorRow(text: error) { await load() }
                 }
-                .frame(minHeight: 44)
-                failure(\.stage)
-            }
-            Section {
-                GrowingField(label: "Next action", prompt: "What to do next", text: nextAction)
-                failure(\.nextAction)
-                Toggle("Due date", isOn: hasDueDate)
-                    .frame(minHeight: 44)
-                if let dueDate = card.dueDate {
-                    DatePicker("Due", selection: Binding(get: { dueDate }, set: { card.dueDate = $0 }), displayedComponents: .date)
-                        .frame(minHeight: 44)
+                switch state {
+                case .plan: planCard
+                case .rate: rateCard
+                case .chat: chatCard
+                case .nothing: EmptyView()
                 }
-                failure(\.dueDate)
-            } header: {
-                Text("Next action").foregroundStyle(Color.primary)
-            }
-            Section {
-                GrowingField(label: "Notes", prompt: "What to remember about them", text: $card.notes)
-                failure(\.notes)
-            } header: {
-                Text("Notes").foregroundStyle(Color.primary)
-            }
-            if card.dateRating != nil || card.needsDateRating {
-                RatingPicker(title: "The date", rating: $card.dateRating)
-                Section {
-                    failure(\.dateRating)
-                    GrowingField(label: "Date note", prompt: "What stood out", text: dateNote)
-                    failure(\.dateNote)
-                } header: {
-                    Text("Date note").foregroundStyle(Color.primary)
+                if state != .plan {
+                    nextActionGroup
                 }
+                VStack(alignment: .leading, spacing: 0) {
+                    StageTrack(card: card, stage: stage)
+                    failure(\.stage)
+                }
+                .detailsGroup()
+                if state != .rate && card.dateRating != nil {
+                    ratedDateGroup
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    GroupLabel("Notes")
+                    GrowingField(label: "Notes", prompt: "Add something to remember about \(card.name)", text: $card.notes)
+                    failure(\.notes)
+                }
+                .detailsGroup()
+                ReadSection(client: client, cardID: card.id)
             }
-            ReadSection(client: client, cardID: card.id)
+            .padding(.horizontal, 14)
+            .padding(.top, Space.s)
+            .padding(.bottom, Space.xl)
         }
+        .background(Color(uiColor: .systemGroupedBackground))
         .scrollDismissesKeyboard(.immediately)
+        .toast($toast)
+        .onChange(of: nextActionFocused) { heldNextUp = nextActionFocused ? NextUp.of(card) : nil }
+        .sheet(isPresented: $pickingDay) {
+            WhenSheet(found: PlanDate.find(in: card.nextAction ?? ""), day: card.dueDate) { day in
+                card.dueDate = day
+                dayCleared = false
+            }
+        }
+        .sheet(isPresented: $addingToCalendar) {
+            if let day = card.dueDate {
+                AddToCalendar(title: calendarTitle, day: day, time: planTime) { addingToCalendar = false }
+                    .ignoresSafeArea()
+            }
+        }
+    }
+
+    /// Next up when the next action is set: it as the headline, its day and time, Goodhour's offer, Add to Calendar
+    /// and Done.
+    private var planCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            GroupLabel(title: "Next up") {
+                if let due = card.dueDate {
+                    Text(RelativeTime.due(due)).fontWeight(.regular)
+                }
+            }
+            TextField("Next action", text: nextAction, prompt: Text("What to do next"), axis: .vertical)
+                .font(.title3.weight(.semibold))
+                .submitLabel(.done)
+                .focused($nextActionFocused)
+            failure(\.nextAction)
+            planChips
+            failure(\.dueDate)
+            if let offer = planOffer {
+                OfferRow(offer: offer, busy: drafting)
+            }
+            CardActions {
+                if card.dueDate != nil {
+                    Button { addingToCalendar = true } label: {
+                        Label("Add to Calendar", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
+                    }
+                    Divider()
+                }
+                Button {
+                    card.nextAction = nil
+                    card.dueDate = nil
+                } label: {
+                    Label("Done", systemImage: "checkmark").frame(maxWidth: .infinity)
+                }
+                .accessibilityHint("Clears the next action")
+            }
+        }
+        .detailsGroup()
+    }
+
+    /// The day chip, and the time the next action names when it is on that day.
+    private var planChips: some View {
+        HStack(spacing: 8) {
+            DateChip(day: card.dueDate, pick: { pickingDay = true }, clear: {
+                card.dueDate = nil
+                dayCleared = true
+            })
+            if let time = planTime {
+                Label(time.formatted(date: .omitted, time: .shortened), systemImage: "clock").chip()
+            }
+        }
+    }
+
+    /// The time of day the next action's words name, on the plan's day; nil when they name none.
+    private var planTime: Date? {
+        guard let due = card.dueDate, let found = PlanDate.find(in: card.nextAction ?? ""), found.hasTime else { return nil }
+        let clock = Calendar.current.dateComponents([.hour, .minute], from: found.date)
+        return Calendar.current.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: 0, of: due)
+    }
+
+    private var calendarTitle: String {
+        let plan = card.nextAction ?? ""
+        return plan.localizedCaseInsensitiveContains(card.name) ? plan : "\(plan) with \(card.name)"
+    }
+
+    /// The plan's one offer: the waiting draft, or a confirm for a date that is still ahead.
+    private var planOffer: NextUpOffer? {
+        if let waiting = draftOffer { return waiting }
+        guard card.stage == .dateSet, let due = card.dueDate, RelativeTime.daysFrom(.now, to: due) >= 0 else { return nil }
+        return NextUpOffer(text: "Write \(card.name) a quick confirm for the date?", button: "Draft it") {
+            await draft(.confirmDate)
+        }
+    }
+
+    /// A draft already waits: the offer opens it instead of writing another.
+    private var draftOffer: NextUpOffer? {
+        guard inlineDraft != nil else { return nil }
+        return NextUpOffer(text: "A message for \(card.name) is waiting", button: "See draft") {
+            withAnimation { page = .chat }
+        }
+    }
+
+    /// Next up after the date: how it went, its note, and one next step.
+    private var rateCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            GroupLabel(title: card.dateRating == nil ? "How was it?" : "The date") {
+                if let day = card.dueDate ?? card.reached(.dated) {
+                    Text(RelativeTime.day(day)).fontWeight(.regular)
+                }
+            }
+            Text(dateTitle).font(.title3.weight(.semibold))
+            RatingRow(rating: rating)
+            failure(\.dateRating)
+            GrowingField(label: "Date note", prompt: "What stood out", text: dateNote)
+                .padding(.horizontal, 12)
+                .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 12))
+            failure(\.dateNote)
+            if let offer = rateOffer {
+                OfferRow(offer: offer, busy: drafting)
+            }
+        }
+        .detailsGroup()
+    }
+
+    private var dateTitle: String {
+        if let plan = card.nextAction, !plan.isEmpty { return plan }
+        return "Your date with \(card.name)"
+    }
+
+    /// After a rating: a second date for a good one, Archive for a bad one.
+    private var rateOffer: NextUpOffer? {
+        if let waiting = draftOffer { return waiting }
+        guard let rated = card.dateRating else { return nil }
+        if isGoodRating(rated) {
+            return NextUpOffer(text: "Ask \(card.name) for a second date?", button: "Draft it") { await draft(.secondDate) }
+        }
+        if rated <= 2 && card.stage != .archived {
+            return NextUpOffer(text: "Not again? Archive \(card.name).", button: "Archive") { card.stage = .archived }
+        }
+        return nil
+    }
+
+    /// A good date, as the server defines it (`is_good_date`: 4 or 5).
+    private func isGoodRating(_ rating: Int) -> Bool { rating >= 4 }
+
+    /// The date's rating once the Next up card has moved on to a new plan: the same tiles and note, in their own group.
+    private var ratedDateGroup: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            GroupLabel("The date")
+            RatingRow(rating: rating)
+            GrowingField(label: "Date note", prompt: "What stood out", text: dateNote)
+            failure(\.dateNote)
+        }
+        .detailsGroup()
+    }
+
+    /// Next up while there is no plan: the last message, whose turn, and what autopilot or the user has planned.
+    private var chatCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let last = card.lastMessage {
+                GroupLabel(title: last.sender == .them ? "Your turn" : "Their turn") {
+                    Text(RelativeTime.since(last.sentAt)).fontWeight(.regular)
+                }
+                Text(last.body)
+                    .lineLimit(3)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 9)
+                    .background(
+                        last.sender == .them ? Color(uiColor: .tertiarySystemFill) : Color.primary.opacity(0.12),
+                        in: .rect(cornerRadius: 18)
+                    )
+                    .frame(maxWidth: .infinity, alignment: last.sender == .them ? .leading : .trailing)
+                    .accessibilityLabel("\(last.sender == .them ? card.name : "You"): \(last.body)")
+            } else {
+                GroupLabel("Chat")
+            }
+            if let status = chatStatus {
+                Label(status.text, systemImage: status.icon)
+                    .font(.subheadline)
+                    .foregroundStyle(status.needsYou ? Color.accent : Color.secondaryText)
+            }
+            CardActions {
+                Button { withAnimation { page = .chat } } label: {
+                    Label("Open chat", systemImage: "bubble.left").frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .detailsGroup()
+    }
+
+    /// What happens next in the chat, in one line: a handover first, then what is planned or waiting.
+    private var chatStatus: (text: String, icon: String, needsYou: Bool)? {
+        if card.handover == .pending { return ("Autopilot stopped. It needs you.", "hand.raised", true) }
+        if card.handover == .takenOver { return ("You took this chat over.", "hand.raised", false) }
+        if let planned = card.plannedSend, let at = planned.sendAt {
+            return ("Autopilot replies \(RelativeTime.around(at))", "paperplane", false)
+        }
+        if let scheduled = card.scheduledSend, let at = scheduled.sendAt {
+            return ("Your message goes out \(RelativeTime.at(at))", "clock", false)
+        }
+        if inlineDraft != nil { return ("A draft is waiting for you", "pencil", true) }
+        return nil
+    }
+
+    /// The next action on its own, while Next up shows something else: a field, and its day once it has words.
+    private var nextActionGroup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            GroupLabel("Next action")
+            TextField("Next action", text: nextAction, prompt: Text("Add next action"), axis: .vertical)
+                .submitLabel(.done)
+                .focused($nextActionFocused)
+                .frame(minHeight: 30)
+            failure(\.nextAction)
+            if !(card.nextAction ?? "").isEmpty {
+                planChips
+                failure(\.dueDate)
+            }
+        }
+        .detailsGroup()
+    }
+
+    /// Writes the offer's draft, then shows it on Chat. No style profile yet opens the voice questionnaire.
+    private func draft(_ aim: DraftAim) async {
+        drafting = true
+        defer { drafting = false }
+        do {
+            _ = try await client.writeDraft(cardID: card.id, aim: aim)
+            await reload()
+            withAnimation { page = .chat }
+        } catch let refused as APIError where refused.status == 409 {
+            needsVoice = true
+        } catch {
+            toast = Toast(text: "No draft was written. Try again.")
+        }
+    }
+
+    /// A rating. Rating a Date set card whose day has passed moves it to Dated and ends the plan: it happened.
+    private var rating: Binding<Int?> {
+        Binding {
+            card.dateRating
+        } set: { rated in
+            if NextUp.dateHasPassed(card) {
+                card.stage = .dated
+                card.nextAction = nil
+                card.dueDate = nil
+            }
+            card.dateRating = rated
+        }
     }
 
     // An empty field means "no next action", which the server stores as null.
+    // Typing a day ("Thursday 7pm") fills an empty due day, unless the user cleared it; the words stay the user's.
     private var nextAction: Binding<String> {
-        Binding(get: { card.nextAction ?? "" }, set: { card.nextAction = $0.isEmpty ? nil : $0 })
+        Binding {
+            card.nextAction ?? ""
+        } set: { typed in
+            // A vertical field types a newline on return: take it as Done.
+            if typed.contains("\n") {
+                nextActionFocused = false
+                card.nextAction = typed.replacing("\n", with: " ").trimmingCharacters(in: .whitespaces)
+            } else {
+                card.nextAction = typed.isEmpty ? nil : typed
+            }
+            if card.dueDate == nil, !dayCleared, let found = PlanDate.find(in: typed),
+               RelativeTime.daysFrom(.now, to: found.date) >= 0 {
+                card.dueDate = Calendar.current.startOfDay(for: found.date)
+            }
+        }
     }
 
     private var dateNote: Binding<String> {
@@ -504,13 +759,6 @@ struct CardDetailView: View {
             if picked == .dateSet && card.stage != .dateSet { HourRing.play() }
             card.stage = picked
         }
-    }
-
-    private var hasDueDate: Binding<Bool> {
-        Binding(
-            get: { card.dueDate != nil },
-            set: { card.dueDate = $0 ? Calendar.current.startOfDay(for: .now) : nil }
-        )
     }
 
     private func load() async {
@@ -630,23 +878,6 @@ private struct Bubble: View {
         .accessibilityValue(
             [message.sentByAutopilot ? AIMarker.Kind.autopilot.spokenLabel : nil, last ? RelativeTime.ago(message.sentAt) : nil]
                 .compactMap(\.self).joined(separator: ", "))
-    }
-}
-
-/// Three dots under the name in the navigation bar, one per page of the card; the shown page's is filled.
-private struct PageDots: View {
-    let page: CardDetailView.Page
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(CardDetailView.Page.allCases, id: \.self) { each in
-                Circle()
-                    .fill(each == page ? Color.primary : Color.secondary.opacity(0.4))
-                    .frame(width: 5, height: 5)
-            }
-        }
-        .animation(.snappy, value: page)
-        .accessibilityHidden(true)
     }
 }
 

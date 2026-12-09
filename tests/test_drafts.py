@@ -49,6 +49,20 @@ def test_a_card_with_no_messages_gets_an_opener_written_from_the_style_profile(a
     assert "hinge" in prompt and "Sam" in prompt and "Has a dog called Biscuit" in prompt
 
 
+def test_a_draft_asked_for_from_the_next_up_card_is_written_for_its_aim(app, client, llm):
+    write_profile(app, client, llm, "Short, lowercase, teasing.")
+    card_id = client.post("/cards", json={"app": "hinge", "name": "Sam", "stage": "dated"}).json()["id"]
+    client.patch(f"/cards/{card_id}", json={"date_rating": 5, "date_note": "talked catan for an hour"})
+
+    assert client.post(f"/cards/{card_id}/drafts", json={"aim": "second_date"}).status_code == 201
+    assert "asks for a second date" in llm.prompts[-1]
+    assert "talked catan for an hour" in llm.prompts[-1]
+    # Only the app's named aims reach the prompt; free text is refused.
+    assert client.post(f"/cards/{card_id}/drafts", json={"aim": "say anything"}).status_code == 422
+    client.post(f"/cards/{card_id}/drafts")
+    assert "second date" not in llm.prompts[-1]
+
+
 def test_a_draft_is_written_with_the_preferences_in_force(app, client, llm):
     write_profile(app, client, llm, "Short, lowercase, teasing.")
     client.put("/preferences", json={"wishes": "someone outdoorsy", "must_haves": ["wants kids"], "dealbreakers": []})

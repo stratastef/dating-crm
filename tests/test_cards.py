@@ -123,6 +123,22 @@ def test_a_card_moves_to_a_new_stage_and_records_when(client):
     assert noted["stage_changed_at"] == moved["stage_changed_at"]
 
 
+def test_a_card_keeps_the_day_it_reached_each_stage(client):
+    card = client.post("/cards", json={"app": "hinge", "name": "Alex"}).json()
+    # A card with no recorded moves knows when it matched and when it reached its current stage.
+    assert card["stage_dates"] == {"matched": card["created_at"]}
+
+    client.patch(f"/cards/{card['id']}", json={"stage": "chatting"})
+    moved = client.patch(f"/cards/{card['id']}", json={"stage": "date_set"}).json()
+
+    assert set(moved["stage_dates"]) == {"matched", "chatting", "date_set"}
+    assert moved["stage_dates"]["date_set"] == moved["stage_changed_at"]
+    assert moved["stage_dates"]["chatting"] <= moved["stage_dates"]["date_set"]
+    # Saving the same stage again records no new move.
+    again = client.patch(f"/cards/{card['id']}", json={"stage": "date_set", "notes": "Proof"}).json()
+    assert again["stage_dates"] == moved["stage_dates"]
+
+
 def test_every_pipeline_stage_is_accepted_and_nothing_else(client):
     card_id = client.post("/cards", json={"app": "hinge", "name": "Alex"}).json()["id"]
 
