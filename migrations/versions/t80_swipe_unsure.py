@@ -1,14 +1,14 @@
 """a swipe candidate the pre-screen is unsure about, and the one question it asks the user
 
-Revision ID: t79_swipe_unsure
+Revision ID: t80_swipe_unsure
 Revises: t76_swipe_profiles
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "t79_swipe_unsure"
-down_revision = "t78_stage_dates"
+revision = "t80_swipe_unsure"
+down_revision = "t79_snooze"
 branch_labels = None
 depends_on = None
 
