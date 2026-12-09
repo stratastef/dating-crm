@@ -13,6 +13,8 @@ struct DatingCRMApp: App {
     @State private var introDone = ProcessInfo.processInfo.environment["DCRM_SETUP"] != nil
     /// Set by a sign-in to whether it created the account, while the welcome shows.
     @State private var welcome: Bool?
+    /// The welcome's mark glides into the carousel's first page; made anew for each welcome.
+    @State private var handoff = WelcomeHandoff()
     @Environment(\.scenePhase) private var scenePhase
 
     /// Which of the three roots shows, for the cross-fade between them.
@@ -29,6 +31,7 @@ struct DatingCRMApp: App {
                     // Onboarding opens on the welcome carousel, then setup, then the tabs and the guided tour.
                     WelcomeCarousel { withAnimation(.easeInOut(duration: 0.35)) { introDone = true } }
                         .modifier(MotionReducedReader())
+                        .environment(\.welcomeHandoff, welcome == true ? handoff : nil)
                         .transition(.opacity)
                 } else if let client = session.client, session.isNewAccount {
                     SetupView(client: client, firstRun: true) { session.isNewAccount = false }
@@ -71,7 +74,7 @@ struct DatingCRMApp: App {
             }
             .overlay {
                 if let newAccount = welcome {
-                    Welcome(newAccount: newAccount) {
+                    Welcome(newAccount: newAccount, handoff: newAccount && !introDone ? handoff : nil) {
                         withAnimation(.easeInOut(duration: 0.3)) { welcome = nil }
                     }
                     .modifier(MotionReducedReader())
@@ -80,7 +83,10 @@ struct DatingCRMApp: App {
             }
             // A sign-in, never a launch that restores the session: the welcome. Sign-in itself has gone.
             .onChange(of: session.client != nil) { was, now in
-                if !was && now { welcome = session.isNewAccount }
+                if !was && now {
+                    handoff = WelcomeHandoff()
+                    welcome = session.isNewAccount
+                }
             }
             // The sign-in code accepted (or a developer sign-in), as the server answered. A new account gets the hour
             // from `Welcome` instead.

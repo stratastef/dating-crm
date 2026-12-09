@@ -6,8 +6,13 @@ import SwiftUI
 /// pattern traces the mark: six taps as the ring draws, a soft full one as the dot lands at 450 ms. A returning
 /// sign-in keeps the done haptic that `DatingCRMApp` plays. With motion reduced the finished mark and greeting fade in
 /// and out, and the haptic still plays.
+///
+/// With a `handoff` whose screen underneath has reported where its own mark sits (the welcome carousel's first page),
+/// the welcome does not fade out: its mark glides into that spot and size while the white page and the greeting fade,
+/// so the one mark carries over into the next screen.
 struct Welcome: View {
     let newAccount: Bool
+    var handoff: WelcomeHandoff? = nil
     /// Called when the welcome should go. `DatingCRMApp` fades it out.
     let finish: () -> Void
 
@@ -16,6 +21,9 @@ struct Welcome: View {
     @State private var dot = 0.0
     @State private var landed = false
     @State private var words = false
+    /// The mark's own frame, and where it is gliding to once the welcome hands over.
+    @State private var frame: CGRect = .zero
+    @State private var leaving = false
 
     /// The mark's width, ring edge to ring edge: the splash's (120 pt on the 512 grid), so the two match.
     private static let size: CGFloat = 120 * 392 / 512
@@ -37,8 +45,12 @@ struct Welcome: View {
                 }
                 HourMark(ring: still ? 1 : ring, dot: still ? 1 : dot)
                     .frame(width: Self.size, height: Self.size)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
             }
             .frame(width: 120, height: 120)  // the splash's frame around the mark
+            // Scaled about the mark's center, which is the frame's center, then moved onto the target.
+            .scaleEffect(glide.scale)
+            .offset(glide.offset)
             VStack(spacing: 8) {
                 // The splash's wordmark size and tracking.
                 Text(title)
@@ -50,13 +62,14 @@ struct Welcome: View {
             }
             .multilineTextAlignment(.center)
             .padding(.horizontal, 32)
-            .opacity(still || words ? 1 : 0)
+            .opacity(leaving ? 0 : still || words ? 1 : 0)
             .offset(y: still || words ? 0 : 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { Color(uiColor: .systemBackground).ignoresSafeArea() }
+        .background { Color(uiColor: .systemBackground).opacity(leaving ? 0 : 1).ignoresSafeArea() }
         .contentShape(.rect)
-        .onTapGesture(perform: finish)
+        .allowsHitTesting(!leaving)
+        .onTapGesture { Task { await leave() } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title). \(subtitle)")
         .accessibilityAddTraits(.isButton)
@@ -75,9 +88,44 @@ struct Welcome: View {
             } else {
                 try? await Task.sleep(for: Self.duration)
             }
-            if !Task.isCancelled { finish() }
+            if !Task.isCancelled { await leave() }
         }
     }
+
+    /// How far and how much the mark moves to sit on the handoff's target: nothing until it leaves.
+    private var glide: (scale: CGFloat, offset: CGSize) {
+        guard leaving, let target = handoff?.target, frame.width > 0 else { return (1, .zero) }
+        return (target.width / frame.width, CGSize(width: target.midX - frame.midX, height: target.midY - frame.midY))
+    }
+
+    /// Ends the welcome. With a target and motion on, the mark glides onto it as the page and greeting fade, then the
+    /// mark underneath shows in the same place and the welcome goes; otherwise it just goes.
+    private func leave() async {
+        guard !leaving else { return }
+        guard let handoff, handoff.target != nil, !motionReduced else {
+            handoff?.landed = true
+            finish()
+            return
+        }
+        withAnimation(.spring(duration: Self.glideDuration, bounce: 0.15)) { leaving = true }
+        try? await Task.sleep(for: .seconds(Self.glideDuration))
+        handoff.landed = true
+        finish()
+    }
+
+    static let glideDuration = 0.6
+}
+
+/// Where the screen under the welcome keeps its own copy of the mark, so the welcome's mark can glide into it.
+/// That screen reports its mark's frame in `target` and hides its mark until `landed`.
+@Observable final class WelcomeHandoff {
+    var target: CGRect?
+    var landed = false
+}
+
+extension EnvironmentValues {
+    /// Set while a welcome is over the screen; nil otherwise, when a screen shows its mark as usual.
+    @Entry var welcomeHandoff: WelcomeHandoff? = nil
 }
 
 /// One accent ring growing out of the dot and fading.
