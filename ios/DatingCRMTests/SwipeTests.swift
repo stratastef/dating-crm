@@ -88,7 +88,7 @@ struct SwipeTests {
         #expect(SwipeSorted.leadLine(likes: 0, passes: 0, unsure: 1) == "I need you on 1.")
         let eve = SwipeCandidate(id: 7, app: "tinder", name: "Eve", bio: "", photos: [], suggestion: .like,
                                  reason: "", source: "model")
-        #expect(SwipeSorted.sendTitle([(eve, .like), (eve, .like), (eve, .pass)]) == "Hold to send 2 likes, 1 pass")
+        #expect(SwipeSorted.sendTitle([(eve, .like), (eve, .like), (eve, .pass)]) == "Hold to send 2 likes and 1 pass")
         #expect(SwipeView.toastText([(eve, .like), (eve, .pass), (eve, .pass)]) == "Sending 1 like and 2 passes")
         #expect(SwipeView.toastText([(eve, .pass)]) == "Passed on Eve")
         #expect(SwipeView.summaryLine(likes: 8, passes: 6) == "8 likes and 6 passes sent.")

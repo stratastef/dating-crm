@@ -1,18 +1,20 @@
 import SwiftUI
 
-/// Goodhour deals (the deck, ADR 0004): one card at a time with Goodhour's call on it. Drag right to like, left to
-/// pass; a LIKE or NOPE stamp shows only while dragging. Drag up, or tap the name, for the full profile. Tapping the
-/// photo's right or left half pages through the photos, each later page with one prompt and the facts. Pass and Like
-/// are also round buttons, and a proposed Super Like glows the star and asks once in a bubble.
+/// Goodhour deals (the deck, ADR 0004; mockup H1 in project files swipe-designs/hybrids.png): one card at a time,
+/// already stamped with Goodhour's call in its corner (LIKE or PASS, or "? NOT SURE"). Drag right to like, left to
+/// pass; under the card the lanes say which way agrees with Goodhour and which overrules it, with the streak of
+/// agreements between them. Drag up, or tap the name, for the full profile. Tapping the photo's right or left half
+/// pages through the photos, each later page with one prompt and the facts. Pass, Super Like and Like are also
+/// round buttons; a proposed Super Like glows the star and asks once in a bubble.
 struct SwipeDeck: View {
     /// The top card first, then the one dealt under it.
     let cards: [SwipeCandidate]
-    /// "← Pass   Like →" under the card: on the first card and on cards Goodhour is unsure about.
-    var showsLanes = false
+    /// Agreements with Goodhour in a row, shown between the lanes from 3 on. Nil: no streak (the check deck).
+    var streak: Int?
     /// Opens the full profile. Nil where the profile cannot open (the deck inside a sheet).
     var open: ((SwipeCandidate) -> Void)?
     let decide: (SwipeCandidate, Swipe) -> Void
-    /// Answers the proposed Super Like: approve or decline. Nil: the star stays hidden.
+    /// Answers the proposed Super Like: approve or decline. Nil: the star does nothing.
     var answer: ((SwipeCandidate, Bool) async -> Void)?
 
     @Environment(\.motionReduced) private var motionReduced
@@ -25,18 +27,18 @@ struct SwipeDeck: View {
     private static let threshold: CGFloat = 110
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             ZStack {
                 if cards.count > 1 {
                     DeckCard(candidate: cards[1])
                         .scaleEffect(0.95)
-                        .offset(y: -10)
+                        .offset(y: -12)
                         .opacity(0.55)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
                 if let top = cards.first {
-                    DeckCard(candidate: top, open: open.map { open in { open(top) } }, stamp: stamp)
+                    DeckCard(candidate: top, open: opener(top), dragged: dragged)
                         .id(top.id)
                         .offset(x: drag.width, y: motionReduced ? 0 : drag.height * 0.25)
                         .rotationEffect(.degrees(motionReduced ? 0 : Double(drag.width / 20)), anchor: .bottom)
@@ -54,19 +56,8 @@ struct SwipeDeck: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            if showsLanes {
-                HStack {
-                    Label("Pass", systemImage: "arrow.left")
-                    Spacer()
-                    Label { Text("Like") } icon: { Image(systemName: "arrow.right") }
-                        .labelStyle(TrailingIcon())
-                }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondaryText)
-                .padding(.horizontal, 8)
-                .accessibilityHidden(true)
-            }
             if let top = cards.first {
+                lanes(top)
                 buttons(top)
             }
         }
@@ -78,10 +69,44 @@ struct SwipeDeck: View {
         }
     }
 
-    /// The stamp while dragging: which way, and how strongly (0 to 1, full at the threshold).
-    private var stamp: (swipe: Swipe, strength: Double)? {
+    private func opener(_ top: SwipeCandidate) -> (() -> Void)? {
+        guard let open else { return nil }
+        return { open(top) }
+    }
+
+    /// Which way the card is being dragged, and how far (0 to 1, full at the threshold).
+    private var dragged: (swipe: Swipe, strength: Double)? {
         guard abs(drag.width) > 12 else { return nil }
         return (drag.width > 0 ? .like : .pass, min(1, abs(drag.width) / Self.threshold))
+    }
+
+    /// "← Overrule  🔥 7 in a row  Agree →" for a LIKE card, the other way round for a PASS card, "← Pass  Like →"
+    /// when Goodhour is not sure. Right is always Like.
+    private func lanes(_ top: SwipeCandidate) -> some View {
+        let words: (left: String, right: String) = switch top.suggestion {
+        case .like: ("Overrule", "Agree")
+        case .pass: ("Agree", "Overrule")
+        case .unsure: ("Pass", "Like")
+        }
+        return ZStack {
+            HStack {
+                Text("← \(Text(words.left).bold())")
+                Spacer()
+                Text("\(Text(words.right).bold()) →")
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondaryText)
+            if let streak, streak >= 3 {
+                Text("🔥 \(streak) in a row")
+                    .font(.footnote.weight(.bold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Color.speaking.opacity(0.25), in: .capsule)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, 6)
+        .accessibilityHidden(true)
     }
 
     private func dragGesture(_ top: SwipeCandidate) -> some Gesture {
@@ -125,32 +150,39 @@ struct SwipeDeck: View {
         }
     }
 
+    /// Pass, Super Like and Like as three round buttons. The one being dragged towards grows; the others fade.
     private func buttons(_ top: SwipeCandidate) -> some View {
-        HStack(spacing: 22) {
-            round("Pass", systemImage: "xmark", size: 58, filled: false) { fling(top, .pass) }
-            if top.paidItem != nil, answer != nil {
-                round(itemName(top.paidItem), systemImage: "star.fill", size: 46, filled: false, tint: .yellow) {
-                    withAnimation(.snappy) { asking.toggle() }
-                }
-                .overlay { Circle().strokeBorder(.yellow, lineWidth: asking ? 2 : 0) }
+        let proposed = top.paidItem != nil && answer != nil
+        return HStack(spacing: 22) {
+            round("Pass", systemImage: "xmark", filled: false, grows: dragged?.swipe == .pass) { fling(top, .pass) }
+                .opacity(dragged?.swipe == .like ? 0.4 : 1)
+            round(itemName(top.paidItem), systemImage: "star", filled: false, tint: .yellow, grows: false) {
+                guard proposed else { return }
+                withAnimation(.snappy) { asking.toggle() }
             }
-            round("Like", systemImage: "heart.fill", size: 58, filled: true) { fling(top, .like) }
+            .overlay { Circle().strokeBorder(.yellow, lineWidth: proposed ? 2 : 0) }
+            .shadow(color: .yellow.opacity(proposed ? 0.45 : 0), radius: 9)
+            .opacity(dragged != nil ? 0.4 : 1)
+            round("Like", systemImage: "heart", filled: true, grows: dragged?.swipe == .like) { fling(top, .like) }
+                .opacity(dragged?.swipe == .pass ? 0.4 : 1)
         }
     }
 
     private func round(
-        _ title: String, systemImage: String, size: CGFloat, filled: Bool, tint: Color = .primary,
+        _ title: String, systemImage: String, filled: Bool, tint: Color = .primary, grows: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: size * 0.38, weight: .bold))
-                .frame(width: size, height: size)
+                .font(.system(size: 19, weight: .bold))
+                .frame(width: 46, height: 46)
                 .foregroundStyle(filled ? Color(uiColor: .systemBackground) : tint)
                 .background(filled ? Color.primary : Color.clear, in: .circle)
                 .glassEffect(filled ? .identity : .regular.interactive(), in: .circle)
         }
         .buttonStyle(.plain)
+        .scaleEffect(grows ? 1.15 : 1)
+        .animation(.snappy, value: grows)
         .accessibilityLabel(title)
     }
 
@@ -162,7 +194,7 @@ struct SwipeDeck: View {
     private func superLike(_ candidate: SwipeCandidate, _ item: PaidItem) -> some View {
         let name = itemName(item)
         return VStack(alignment: .leading, spacing: 8) {
-            Label("Worth a \(name)?", systemImage: "star.fill")
+            Label("Worth a \(name)?", systemImage: "star")
                 .font(.headline)
                 .foregroundStyle(.yellow)
             if !item.reason.isEmpty {
@@ -170,6 +202,7 @@ struct SwipeDeck: View {
             }
             Text(item.cost.map { "It spends one your account holds (\($0))." } ?? "It spends one your account holds.")
                 .font(.subheadline)
+                .fontDesign(.serif)
                 .foregroundStyle(.secondaryText)
             HStack(spacing: 8) {
                 Button("Not now") { reply(candidate, approve: false) }
@@ -195,31 +228,19 @@ struct SwipeDeck: View {
     }
 }
 
-/// The icon after the title: "Like →".
-private struct TrailingIcon: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.title
-            configuration.icon
-        }
-    }
-}
-
-/// One profile as a card: the photo fills it, the name, job, place, distance and app on the photo, and Goodhour's
-/// call in a glass panel. Later photo pages show one prompt each and the facts. Always drawn dark, as it sits on a
-/// photo.
+/// One profile as a card: the photo fills it, Goodhour's call stamped in a corner, the name, job, place and distance
+/// on the photo, and Goodhour's reason in a glass panel beside the hour mark. When Goodhour is not sure, its reason
+/// and question sit in the dashed "Goodhour speaking" bubble instead. Later photo pages show one prompt each and the
+/// facts. Always drawn dark, as it sits on a photo.
 struct DeckCard: View {
     let candidate: SwipeCandidate
     /// Opens the full profile from the name. Nil: the name does nothing.
     var open: (() -> Void)?
-    /// The LIKE or NOPE stamp while the card is dragged.
-    var stamp: (swipe: Swipe, strength: Double)?
+    /// While the card is dragged: the big LIKE or NOPE stamp.
+    var dragged: (swipe: Swipe, strength: Double)?
 
     @State private var page = 0
     @State private var width: CGFloat = 0
-
-    /// Where Goodhour's "not sure" reads, on the photo's dark gradient.
-    static let unsure = Color(light: 0xFFD08A, dark: 0xFFD08A)
 
     private var pages: Int { max(candidate.stills.count, 1) }
     private var prompts: [MatchProfile.Prompt] { candidate.profile?.prompts ?? [] }
@@ -229,7 +250,7 @@ struct DeckCard: View {
         ZStack(alignment: .bottomLeading) {
             photo
             LinearGradient(
-                stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.4), location: 0.6),
+                stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.35), location: 0.6),
                         .init(color: .black.opacity(0.88), location: 1)],
                 startPoint: .top, endPoint: .bottom)
                 .allowsHitTesting(false)
@@ -238,10 +259,11 @@ struct DeckCard: View {
             }
             .padding(16)
         }
+        .overlay(alignment: candidate.suggestion == .pass ? .topLeading : .topTrailing) { cornerStamp }
+        .overlay(alignment: dragged?.swipe == .like ? .topLeading : .topTrailing) { dragStamp }
         .overlay(alignment: .top) { dots }
-        .overlay(alignment: stamp?.swipe == .like ? .topLeading : .topTrailing) { stampView }
-        .clipShape(.rect(cornerRadius: 32))
-        .contentShape(.rect(cornerRadius: 32))
+        .clipShape(.rect(cornerRadius: 34))
+        .contentShape(.rect(cornerRadius: 34))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onTapGesture { location in
             // Right half: the next photo; left half: the one before.
@@ -280,10 +302,10 @@ struct DeckCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(candidate.name).font(.largeTitle.weight(.bold))
-                    if let age = candidate.age { Text("\(age)").font(.title.weight(.regular)) }
+                    Text(candidate.name).font(.system(size: 30, weight: .bold))
+                    if let age = candidate.age { Text("\(age)").font(.system(size: 30)) }
                 }
-                Text(candidate.longDetails).font(.subheadline)
+                Text(candidate.longDetails).font(.subheadline).foregroundStyle(.white.opacity(0.9))
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -293,33 +315,45 @@ struct DeckCard: View {
         .disabled(open == nil)
     }
 
-    private var firstPage: some View {
-        Group {
-            name
+    @ViewBuilder private var firstPage: some View {
+        name
+        if candidate.suggestion == .unsure {
+            question
+        } else if !candidate.reason.isEmpty {
             read
         }
     }
 
-    /// Goodhour's call: the verdict first, then why, and for "not sure" the one question.
+    /// Goodhour's reason beside the hour mark, on glass. The stamp in the corner already says like or pass.
     private var read: some View {
-        let unsure = candidate.suggestion == .unsure
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                AIMarker(.suggests)
-                Text(candidate.suggestion.title)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(unsure ? Self.unsure : .white)
-            }
-            if !candidate.reason.isEmpty {
-                Text(candidate.reason).font(.subheadline).fontDesign(.serif)
-            }
-            if let question = candidate.question {
-                Text(question).font(.headline).fontDesign(.serif).foregroundStyle(Self.unsure)
-            }
+        HStack(alignment: .top, spacing: 10) {
+            HourMark()
+                .frame(width: 20, height: 20)
+                .padding(.top, 1)
+                .accessibilityHidden(true)
+            Text(candidate.reason).font(.subheadline).fontDesign(.serif)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Goodhour suggests \(candidate.suggestion.title): \(candidate.reason)")
+    }
+
+    /// Not sure: the reason and the question in Goodhour's dashed bubble.
+    private var question: some View {
+        Text([candidate.reason, candidate.question].compactMap(\.self).joined(separator: " "))
+            .font(.callout)
+            .fontDesign(.serif)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(13)
+            .background(.accentSoft.opacity(0.6), in: .rect(cornerRadius: 18))
+            .background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(.speaking, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            }
+            .accessibilityLabel("Goodhour isn't sure: \(candidate.reason) \(candidate.question ?? "")")
     }
 
     @ViewBuilder private var laterPage: some View {
@@ -362,17 +396,42 @@ struct DeckCard: View {
         }
     }
 
-    @ViewBuilder private var stampView: some View {
-        if let stamp {
-            Text(stamp.swipe == .like ? "LIKE" : "NOPE")
+    /// Goodhour's call, stamped in the corner before the user does anything: LIKE (top right), PASS (top left), or
+    /// "? NOT SURE" in amber. Hidden while the card is dragged, when the big stamp takes over.
+    @ViewBuilder private var cornerStamp: some View {
+        if dragged == nil {
+            let unsure = candidate.suggestion == .unsure
+            let tint: Color = unsure ? .unsure : .white
+            VStack(spacing: -2) {
+                Text(unsure ? "?" : candidate.suggestion == .like ? "LIKE" : "PASS")
+                    .font(.system(size: 20, weight: .heavy))
+                    .tracking(1)
+                Text(unsure ? "NOT SURE" : "GOODHOUR")
+                    .font(.system(size: 8, weight: .bold))
+                    .tracking(0.8)
+            }
+            .foregroundStyle(tint.opacity(0.92))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(tint.opacity(0.8), lineWidth: 2.5) }
+            .rotationEffect(.degrees(candidate.suggestion == .pass ? -10 : 10))
+            .padding(.horizontal, 18)
+            .padding(.top, 26)
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private var dragStamp: some View {
+        if let dragged {
+            Text(dragged.swipe == .like ? "LIKE" : "NOPE")
                 .font(.system(size: 34, weight: .heavy))
                 .tracking(2)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 2)
                 .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.white, lineWidth: 4) }
-                .rotationEffect(.degrees(stamp.swipe == .like ? -14 : 14))
-                .opacity(stamp.strength)
+                .rotationEffect(.degrees(dragged.swipe == .like ? -14 : 14))
+                .opacity(dragged.strength)
                 .padding(28)
                 .accessibilityHidden(true)
         }

@@ -28,31 +28,41 @@ struct SwipeView: View {
     @State private var profile: SwipeCandidate?
     /// Here, not on the buttons: a swipe takes its profile off the screen at once.
     @State private var haptic: Haptic?
+    /// Agreements with Goodhour in a row, for the deck's streak.
+    @State private var streak = 0
+    /// The pile the last swipe came from, outlined in the deck's pile counters.
+    @State private var lastPile: SwipeSuggestion?
+    /// A batch just sent from the sorted grid: its faces fly into the ring while Undo is on offer.
+    @State private var sending: [SwipeCandidate]?
 
     var body: some View {
-        Group {
-            if swiping == .off {
-                off
-            } else if loaded && candidates.isEmpty {
-                finished
-            } else if layout == .sorted {
-                VStack(spacing: 0) {
-                    messages.padding(.horizontal, 16)
-                    SwipeSorted(candidates: candidates, open: { profile = $0 }, send: decide)
-                }
-            } else {
-                deck
+        VStack(alignment: .leading, spacing: 12) {
+            if swiping != .off {
+                header
             }
+            Group {
+                if swiping == .off {
+                    off
+                } else if let sending {
+                    SendingView(faces: sending)
+                } else if loaded && candidates.isEmpty {
+                    finished
+                } else if layout == .sorted {
+                    VStack(alignment: .leading, spacing: 0) {
+                        messages.padding(.horizontal, 16)
+                        SwipeSorted(candidates: candidates, open: { profile = $0 }, send: decide)
+                    }
+                } else {
+                    deck
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         // On the whole tab, so a swipe's Undo outlives the last card; the deck makes room for it.
         .toast($toast)
         .navigationTitle("Swipe")
-        .toolbar {
-            if loaded && swiping != .off {
-                Button("Find profiles") { findMore() }
-                    .disabled(busy)
-            }
-        }
+        // The title is drawn by `header`, with the count beside it, as in the approved mockups.
+        .toolbarVisibility(swiping == .off ? .automatic : .hidden, for: .navigationBar)
         .sheet(item: $profile) { candidate in
             MatchProfileView(
                 client: client, person: .init(candidate: candidate),
@@ -61,6 +71,50 @@ struct SwipeView: View {
         // Again on every return to the tab: the level or style may have changed under You.
         .task { await refresh() }
         .haptic(haptic)
+    }
+
+    /// "Swipe  14 new" and a round glass button with Find profiles and the Swipe style.
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("Swipe")
+                .font(.largeTitle.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+            if !batch.isEmpty, layout != .sorted {
+                Text("\(batch.count) new").font(.subheadline).foregroundStyle(.secondaryText)
+            }
+            Spacer()
+            Menu {
+                Button("Find profiles", systemImage: "arrow.clockwise") { findMore() }
+                    .disabled(busy)
+                Picker("Swipe style", selection: Binding { layout ?? .deck } set: { choose($0) }) {
+                    ForEach(SwipeLayout.allCases) { style in
+                        Label(style.title, systemImage: style.systemImage).tag(style)
+                    }
+                }
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 40, height: 40)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
+            .accessibilityLabel("Swipe options")
+            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 10 }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+    }
+
+    private func choose(_ style: SwipeLayout) {
+        let before = layout
+        layout = style
+        Task {
+            do {
+                layout = try await client.setSwipeLayout(style)
+            } catch {
+                layout = before
+                self.error = "Couldn't change the Swipe style. Tap to try again."
+            }
+        }
     }
 
     // MARK: Off
@@ -102,26 +156,26 @@ struct SwipeView: View {
         VStack(alignment: .leading, spacing: 12) {
             messages
             if !batch.isEmpty {
-                PileBar(batch: batch, decided: decided)
+                PileCounters(batch: batch, decided: decided, last: lastPile)
             }
             let cards = Array(dealt.prefix(2))
             if !cards.isEmpty {
                 SwipeDeck(
                     cards: cards,
-                    showsLanes: decided.isEmpty || cards[0].suggestion == .unsure,
+                    streak: streak,
                     open: { profile = $0 },
                     decide: { candidate, swipe in decide([(candidate, swipe)]) },
                     answer: answer)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.bottom, toast == nil ? 8 : 64)
         .animation(.snappy, value: toast == nil)
     }
 
     // MARK: The end of a batch
 
-    /// When nothing waits: what this batch sent and "Find more profiles", or, before any swipe, how to get some.
+    /// When nothing waits: what this batch sent, or, before any swipe, how to get some.
     private var finished: some View {
         ScrollView {
             VStack(spacing: 16) {
@@ -138,19 +192,21 @@ struct SwipeView: View {
         .refreshable { await refresh() }
     }
 
+    /// The sorted mockup's "sent" screen: the hour mark, what went out, the faces liked, what Goodhour takes from the
+    /// user's answers, and the next batch.
     private var summary: some View {
         let likes = batch.filter { decided[$0.id] == .like }
         let passes = decided.values.filter { $0 == .pass }.count
-        let answered = batch.filter { $0.suggestion == .unsure && decided[$0.id] != nil }.count
-        return VStack(spacing: 14) {
+        let answered = batch.filter { $0.suggestion == .unsure && decided[$0.id] != nil }
+        return VStack(spacing: 0) {
             HourMark()
                 .frame(width: 64, height: 64)
-                .padding(.top, 40)
+                .padding(.top, 30)
                 .accessibilityHidden(true)
             Text(Self.summaryLine(likes: likes.count, passes: passes))
-                .font(.title.weight(.semibold))
-                .fontDesign(.serif)
+                .font(.system(size: 28, weight: .semibold, design: .serif))
                 .multilineTextAlignment(.center)
+                .padding(.top, 14)
             if !likes.isEmpty {
                 HStack(spacing: -10) {
                     ForEach(likes.prefix(6)) { candidate in
@@ -158,21 +214,43 @@ struct SwipeView: View {
                             .overlay { Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 3) }
                     }
                 }
+                .padding(.top, 20)
                 .accessibilityHidden(true)
             }
-            if answered > 0 {
-                Text("""
-                Goodhour will weigh your \(answered == 1 ? "answer" : "\(answered) answers") when it sorts the \
-                next batch.
-                """)
-                .fontDesign(.serif)
-                .foregroundStyle(.secondaryText)
-                .multilineTextAlignment(.center)
+            if !answered.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label { Text("LEARNED") } icon: { HourMark().frame(width: 14, height: 14) }
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.speaking)
+                    Text(Self.learnedLine(answered.map(\.name)))
+                        .fontDesign(.serif)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(.accentSoft.opacity(0.5), in: .rect(cornerRadius: 20))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20)
+                        .strokeBorder(.speaking, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                }
+                .padding(.top, 22)
             }
-            Button("Find more profiles") { findMore() }
-                .buttonStyle(.primaryCapsule)
-                .disabled(busy)
-                .padding(.top, 8)
+            Button(action: findMore) {
+                HStack(spacing: 10) {
+                    Image(systemName: "calendar")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Find the next batch").font(.subheadline.weight(.semibold))
+                        Text("Goodhour sorts it as soon as you ask.").font(.footnote).foregroundStyle(.secondaryText)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.secondaryText)
+                }
+                .padding(14)
+                .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 18))
+                .contentShape(.rect(cornerRadius: 18))
+            }
+            .buttonStyle(.plain)
+            .disabled(busy)
+            .padding(.top, 12)
         }
         .frame(maxWidth: .infinity)
     }
@@ -181,6 +259,12 @@ struct SwipeView: View {
         let parts = [likes > 0 ? "\(likes) \(likes == 1 ? "like" : "likes")" : nil,
                      passes > 0 ? "\(passes) \(passes == 1 ? "pass" : "passes")" : nil].compactMap(\.self)
         return parts.joined(separator: " and ") + " sent."
+    }
+
+    /// What Goodhour takes from answered "not sure" profiles. Honest: the answers feed the next sort, no setting moves.
+    static func learnedLine(_ names: [String]) -> String {
+        let who = names.count == 1 ? names[0] : "\(names.count) people"
+        return "Your answers on \(who) go into how I sort the next batch."
     }
 
     // MARK: Shared
@@ -229,6 +313,8 @@ struct SwipeView: View {
             if !fresh.allSatisfy({ known.contains($0.id) }) {
                 batch = fresh
                 decided = [:]
+                streak = 0
+                lastPile = nil
             }
             candidates = fresh
             error = nil
@@ -246,11 +332,28 @@ struct SwipeView: View {
         withAnimation(.snappy) { candidates.removeAll { ids.contains($0.id) } }
         held.formUnion(ids)
         for (candidate, swipe) in decisions { decided[candidate.id] = swipe }
+        let streakBefore = streak, pileBefore = lastPile
+        if decisions.count == 1, let first = decisions.first {
+            streak = first.candidate.suggestion.swipe == first.swipe ? streak + 1 : 0
+            lastPile = first.candidate.suggestion
+        }
+        // A batch from the sorted grid: its liked faces fly into the ring while Undo is on offer.
+        let likedFaces = decisions.filter { $0.swipe == .like }.map(\.candidate)
+        if decisions.count > 1, !likedFaces.isEmpty {
+            sending = likedFaces
+            Task {
+                try? await Task.sleep(for: .seconds(5))
+                withAnimation(.snappy) { sending = nil }
+            }
+        }
         let swipes = Held { await self.send(decisions) }
         toast = Toast(text: Self.toastText(decisions)) {
             guard swipes.undo() else { return }  // too late: already on the dating app
             held.subtract(ids)
             for id in ids { decided[id] = nil }
+            streak = streakBefore
+            lastPile = pileBefore
+            sending = nil
             restore(decisions.map(\.candidate))
         }
     }
@@ -314,57 +417,94 @@ struct SwipeView: View {
     }
 }
 
-/// The deck's progress: one thin bar per pile Goodhour sorted the batch into (likes, passes, not sure), each as wide
-/// as its share and filling as the user gets through it, and "9 of 14" under it.
-private struct PileBar: View {
+/// The deck's pile counters (mockup H1): "♥ 5 of 8", "✕ 2 of 4", "? 0 of 2" in three glass capsules, counting up
+/// as the user gets through each pile Goodhour sorted the batch into. The pile the last card came from is outlined.
+private struct PileCounters: View {
     let batch: [SwipeCandidate]
     let decided: [Int: Swipe]
+    let last: SwipeSuggestion?
 
-    private static let piles: [SwipeSuggestion] = [.like, .pass, .unsure]
+    private static let piles: [(SwipeSuggestion, String)] = [(.like, "heart.fill"), (.pass, "xmark"),
+                                                             (.unsure, "questionmark")]
 
     var body: some View {
-        let counts = Self.piles.map { pile in batch.filter { $0.suggestion == pile } }
-        let shown = zip(Self.piles, counts).filter { !$0.1.isEmpty }
-        VStack(alignment: .leading, spacing: 6) {
-            GeometryReader { geometry in
-                let gaps = CGFloat(max(shown.count - 1, 0)) * 4
-                HStack(spacing: 4) {
-                    ForEach(shown.indices, id: \.self) { index in
-                        let pile = shown[index].0, people = shown[index].1
-                        let done = people.filter { decided[$0.id] != nil }.count
-                        let width = (geometry.size.width - gaps) * CGFloat(people.count) / CGFloat(max(batch.count, 1))
-                        Capsule()
-                            .fill(color(pile).opacity(0.25))
-                            .overlay(alignment: .leading) {
-                                Capsule().fill(color(pile)).frame(width: width * CGFloat(done) / CGFloat(people.count))
-                            }
-                            .frame(width: width)
-                    }
+        HStack(spacing: 7) {
+            ForEach(Self.piles, id: \.0) { pile, symbol in
+                let people = batch.filter { $0.suggestion == pile }
+                let done = people.filter { decided[$0.id] != nil }.count
+                HStack(spacing: 5) {
+                    Image(systemName: symbol).font(.footnote.weight(.bold))
+                    Text("\(done)").font(.subheadline.weight(.bold)).contentTransition(.numericText())
+                    Text("of \(people.count)").font(.caption).foregroundStyle(.secondaryText)
                 }
+                .foregroundStyle(pile == .unsure ? Color.unsure : Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .glassEffect(.regular, in: .rect(cornerRadius: 14))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary, lineWidth: last == pile ? 2 : 0)
+                }
+                .scaleEffect(last == pile ? 1.04 : 1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(pile.title): \(done) of \(people.count)")
             }
-            .frame(height: 5)
-            Text(caption(counts))
-                .font(.footnote)
-                .foregroundStyle(.secondaryText)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(caption(counts))
         .animation(.snappy, value: decided)
-    }
-
-    private func color(_ pile: SwipeSuggestion) -> Color {
-        switch pile {
-        case .like: .primary
-        case .pass: .secondaryText
-        case .unsure: DeckCard.unsure
-        }
-    }
-
-    private func caption(_ counts: [[SwipeCandidate]]) -> String {
-        let (likes, passes, unsure) = (counts[0].count, counts[1].count, counts[2].count)
-        var line = "\(decided.count) of \(batch.count) · Goodhour would like \(likes), pass \(passes)"
-        if unsure > 0 { line += ", and asks about \(unsure)" }
-        return line
     }
 }
 
+/// The sorted grid's send (mockup H2): the hour mark big in the middle, "7 likes on their way", and the faces flying
+/// up into it while Undo is on offer. With Reduce Motion the faces just fade.
+private struct SendingView: View {
+    let faces: [SwipeCandidate]
+
+    @Environment(\.motionReduced) private var motionReduced
+    @State private var flown = false
+
+    /// Where each face starts, around the ring, as fractions of the screen.
+    private static let starts: [CGPoint] = [
+        .init(x: 0.18, y: 0.12), .init(x: 0.78, y: 0.08), .init(x: 0.45, y: 0.22), .init(x: 0.82, y: 0.32),
+        .init(x: 0.14, y: 0.34), .init(x: 0.6, y: 0.04),
+    ]
+
+    var body: some View {
+        GeometryReader { geometry in
+            let ring = CGPoint(x: geometry.size.width / 2, y: geometry.size.height * 0.5)
+            ZStack {
+                VStack(spacing: 14) {
+                    HourMark()
+                        .frame(width: 96, height: 96)
+                        .accessibilityHidden(true)
+                    Text(title).font(.system(size: 28, weight: .semibold, design: .serif))
+                    Text("Undo for 5 seconds").font(.subheadline).foregroundStyle(.secondaryText)
+                }
+                .position(x: ring.x, y: ring.y + 40)
+                ForEach(Array(faces.prefix(Self.starts.count).enumerated()), id: \.element.id) { index, face in
+                    let start = Self.starts[index]
+                    Color.clear
+                        .frame(width: 56, height: 74)
+                        .overlay {
+                            FramedPhoto(url: face.stills.first, window: 1000) {
+                                Color(uiColor: .secondarySystemBackground)
+                            }
+                        }
+                        .clipShape(.rect(cornerRadius: 12))
+                        .shadow(color: .black.opacity(0.5), radius: 9, y: 5)
+                        .rotationEffect(.degrees(index.isMultiple(of: 2) ? -14 : 12))
+                        .scaleEffect(flown ? 0.2 : 1)
+                        .opacity(flown ? 0 : 1)
+                        .position(flown && !motionReduced
+                                  ? CGPoint(x: ring.x, y: ring.y - 20)
+                                  : CGPoint(x: geometry.size.width * start.x, y: geometry.size.height * start.y + 40))
+                        .animation(.easeIn(duration: 0.7).delay(0.4 + Double(index) * 0.18), value: flown)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .onAppear { flown = true }
+    }
+
+    private var title: String {
+        let likes = faces.count
+        return "\(likes) \(likes == 1 ? "like" : "likes") on their way"
+    }
+}

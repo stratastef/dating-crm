@@ -1,22 +1,21 @@
 import SwiftUI
 
-/// Goodhour sorts (the sorted grid, ADR 0004): the batch already sorted into Goodhour's likes, as a grid of ticked
-/// faces, its passes, and the few it is not sure about. Tap a face to untick it, tap a pass to like them instead,
-/// answer the "not sure" ones in a deck, and hold the button to send everything ticked or answered at once. A long
-/// press on a face opens the full profile; "Swipe through" checks the likes as a deck. Nothing is sent before the
-/// hold, and the unanswered "not sure" ones keep waiting.
+/// Goodhour sorts (the sorted grid, ADR 0004, hybrid H2): the batch already sorted into Goodhour's likes, as a grid
+/// of ticked faces, the few it is not sure about, and its passes. Tapping a face opens the likes as a deck from that
+/// face, to swipe through and check; "Swipe through" opens it from the first. A long press on a face opens the full
+/// profile. Tapping a "not sure" row opens those as a deck from that person; tapping a pass likes them instead. Hold
+/// the button to send everything at once. Nothing is sent before the hold, and unanswered "not sure" ones wait.
 struct SwipeSorted: View {
     let candidates: [SwipeCandidate]
     let open: (SwipeCandidate) -> Void
     let send: ([(candidate: SwipeCandidate, swipe: Swipe)]) -> Void
 
-    /// The user's own answers, by candidate: an untick, a rescued pass, an answered "not sure".
+    /// The user's own answers, by candidate, kept only where they differ from Goodhour's call.
     @State private var choices: [Int: Swipe] = [:]
-    /// Which deck is open to check: Goodhour's likes or the "not sure" ones.
+    /// The deck open to check, with its people fixed as it opens.
     @State private var checking: Check?
     @State private var haptic: Haptic?
 
-    /// A deck to check, with its people fixed as it opens: answering takes no one out from under it.
     private struct Check: Identifiable {
         let id = UUID()
         let title: String
@@ -38,7 +37,7 @@ struct SwipeSorted: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 24) {
                 lead
                 if !likes.isEmpty { likesGrid }
                 if !unsure.isEmpty { unsureRows }
@@ -60,21 +59,21 @@ struct SwipeSorted: View {
         }
         .sheet(item: $checking) { check in
             CheckDeck(title: check.title, people: check.people) { candidate, swipe in
-                choices[candidate.id] = swipe
+                choices[candidate.id] = swipe == candidate.suggestion.swipe ? nil : swipe
             }
         }
         .haptic(haptic)
     }
 
+    /// One serif sentence: the count, then Goodhour's split in a quieter voice.
     private var lead: some View {
         let count = candidates.count
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("\(count) new \(count == 1 ? "profile" : "profiles").")
-                .font(.title2.weight(.semibold))
-            Text(Self.leadLine(likes: likes.count, passes: passes.count, unsure: unsure.count))
-                .foregroundStyle(.secondaryText)
-        }
-        .fontDesign(.serif)
+        return (Text("\(count) new \(count == 1 ? "profile" : "profiles"). ")
+            .font(.system(size: 22, weight: .semibold, design: .serif))
+            + Text(Self.leadLine(likes: likes.count, passes: passes.count, unsure: unsure.count))
+            .font(.system(size: 16, design: .serif))
+            .foregroundStyle(.secondaryText))
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     static func leadLine(likes: Int, passes: Int, unsure: Int) -> String {
@@ -90,38 +89,42 @@ struct SwipeSorted: View {
         let likes = outgoing.filter { $0.swipe == .like }.count, passes = outgoing.count - likes
         let parts = [likes > 0 ? "\(likes) \(likes == 1 ? "like" : "likes")" : nil,
                      passes > 0 ? "\(passes) \(passes == 1 ? "pass" : "passes")" : nil].compactMap(\.self)
-        return "Hold to send " + parts.joined(separator: ", ")
+        return "Hold to send " + parts.joined(separator: " and ")
     }
 
     // MARK: Likes
 
     private var likesGrid: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Likes", systemImage: "heart.fill").font(.headline)
-                Text("\(likes.filter { choice($0) == .like }.count) of \(likes.count)")
+            HStack(spacing: 8) {
+                Image(systemName: "heart.fill").foregroundStyle(.pink)
+                Text("Likes").font(.headline)
+                Text("\(likes.filter { choice($0) == .like }.count)")
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondaryText)
                 Spacer()
-                Button("Swipe through", systemImage: "rectangle.stack") {
+                Button {
                     checking = Check(title: "Goodhour's likes", people: likes)
+                } label: {
+                    Label("Swipe through", systemImage: "square.stack.3d.up")
+                        .font(.subheadline.weight(.semibold))
                 }
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.glass)
+                .buttonStyle(.glass)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                ForEach(likes) { candidate in
-                    tile(candidate)
+                ForEach(Array(likes.enumerated()), id: \.element.id) { index, candidate in
+                    tile(candidate, at: index)
                 }
             }
             .tourSpotlight(.swipe)
-            Text("Tap a face to untick it. Hold one to see the whole profile.")
+            Text("Tap a face to swipe from there. Hold one to see the whole profile.")
                 .font(.footnote)
                 .fontDesign(.serif)
                 .foregroundStyle(.secondaryText)
         }
     }
 
-    private func tile(_ candidate: SwipeCandidate) -> some View {
+    private func tile(_ candidate: SwipeCandidate, at index: Int) -> some View {
         let on = choice(candidate) == .like
         return Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
@@ -139,88 +142,96 @@ struct SwipeSorted: View {
                     .padding(6)
             }
             .overlay(alignment: .topTrailing) {
-                Image(systemName: on ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    .font(.body)
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(on ? Color.black : Color.white, on ? Color.white : Color.black.opacity(0.6))
+                Image(systemName: on ? "checkmark" : "xmark")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(.black)
+                    .frame(width: 20, height: 20)
+                    .background(.white, in: .circle)
                     .padding(5)
                     .contentTransition(.symbolEffect(.replace))
             }
             .clipShape(.rect(cornerRadius: 14))
-            .opacity(on ? 1 : 0.4)
+            .opacity(on ? 1 : 0.35)
             .contentShape(.rect(cornerRadius: 14))
-            .onTapGesture { toggle(candidate, from: .like) }
+            .onTapGesture {
+                haptic = Haptic(.tick)
+                checking = Check(title: "Goodhour's likes", people: Array(likes[index...]))
+            }
             .onLongPressGesture(minimumDuration: 0.4) { open(candidate) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(candidate.nameAndAge)
             .accessibilityValue(on ? "Will be liked" : "Will be passed")
-            .accessibilityHint("Toggles the like.")
+            .accessibilityHint("Swipes through the likes from here.")
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { toggle(candidate, from: .like) }
+            .accessibilityAction(named: on ? "Pass instead" : "Like") { flip(candidate) }
             .accessibilityAction(named: "Open profile") { open(candidate) }
     }
 
-    /// Flips a candidate between like and pass, away from Goodhour's call `from` and back.
-    private func toggle(_ candidate: SwipeCandidate, from call: Swipe) {
+    /// Flips a candidate between like and pass, away from Goodhour's call and back.
+    private func flip(_ candidate: SwipeCandidate) {
         haptic = Haptic(.tick)
-        let current = choice(candidate) ?? call
+        let current = choice(candidate) ?? .pass
         let flipped: Swipe = current == .like ? .pass : .like
-        withAnimation(.snappy) { choices[candidate.id] = flipped == call ? nil : flipped }
+        withAnimation(.snappy) { choices[candidate.id] = flipped == candidate.suggestion.swipe ? nil : flipped }
     }
 
     // MARK: Not sure
 
     private var unsureRows: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("Not sure", systemImage: "questionmark.circle").font(.headline)
-                Text("\(unsure.count)").foregroundStyle(.secondaryText)
-                Spacer()
-                if unsure.contains(where: { choices[$0.id] == nil }) {
-                    Button("Answer") { checkUnsure() }
-                        .font(.subheadline.weight(.semibold))
-                        .buttonStyle(.glass)
-                }
+            HStack(spacing: 8) {
+                Image(systemName: "questionmark.circle.fill").foregroundStyle(Color.unsure)
+                Text("Not sure").font(.headline)
+                Text("\(unsure.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondaryText)
             }
-            ForEach(unsure) { candidate in
+            ForEach(Array(unsure.enumerated()), id: \.element.id) { index, candidate in
                 Button {
-                    if choices[candidate.id] == nil { checkUnsure() } else { open(candidate) }
+                    haptic = Haptic(.tick)
+                    let rotated = Array(unsure[index...]) + Array(unsure[..<index])
+                    checking = Check(title: "Not sure", people: rotated)
                 } label: {
-                    row(candidate, detail: candidate.question ?? candidate.reason, answer: choices[candidate.id])
+                    row(candidate, detail: candidate.question ?? candidate.reason, answer: choices[candidate.id],
+                        dashed: true)
                 }
                 .buttonStyle(.plain)
+                .accessibilityHint("Answers from here.")
             }
         }
-    }
-
-    private func checkUnsure() {
-        checking = Check(title: "Not sure", people: unsure.filter { choices[$0.id] == nil })
     }
 
     // MARK: Passes
 
     private var passRows: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("Passes", systemImage: "xmark").font(.headline)
-                Text("\(passes.count)").foregroundStyle(.secondaryText)
+            HStack(spacing: 8) {
+                Image(systemName: "xmark").foregroundStyle(.secondaryText)
+                Text("Passes").font(.headline)
+                Text("\(passes.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondaryText)
             }
             ForEach(passes) { candidate in
                 Button {
-                    toggle(candidate, from: .pass)
+                    flip(candidate)
                 } label: {
-                    row(candidate, detail: candidate.reason, answer: choices[candidate.id])
+                    row(candidate, detail: candidate.reason, answer: choices[candidate.id], dashed: false)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Toggles between pass and like.")
+                .accessibilityHint("Likes them instead.")
             }
+            Text("Tap to like instead.")
+                .font(.footnote)
+                .fontDesign(.serif)
+                .foregroundStyle(.secondaryText)
         }
     }
 
-    /// A face, the name, one line, and what the user chose when it differs from Goodhour's call.
-    private func row(_ candidate: SwipeCandidate, detail: String, answer: Swipe?) -> some View {
+    /// A tall photo, the name, one serif line, and the user's answer when they gave one.
+    private func row(_ candidate: SwipeCandidate, detail: String, answer: Swipe?, dashed: Bool) -> some View {
         HStack(spacing: 12) {
-            Avatar(name: candidate.name, photo: candidate.stills.first, size: 44)
+            FramedPhoto(url: candidate.stills.first, window: 300) {
+                Color(uiColor: .tertiarySystemBackground)
+            }
+            .frame(width: 46, height: 58)
+            .clipShape(.rect(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 2) {
                 Text(candidate.nameAndAge).font(.headline)
                 Text(detail).font(.subheadline).fontDesign(.serif).foregroundStyle(.secondaryText).lineLimit(2)
@@ -229,13 +240,19 @@ struct SwipeSorted: View {
             if let answer {
                 Label(answer.title, systemImage: answer == .like ? "heart.fill" : "xmark")
                     .font(.subheadline.weight(.semibold))
-                    .labelStyle(.titleAndIcon)
+                    .foregroundStyle(answer == .like ? Color.pink : Color.secondaryText)
             } else {
-                Image(systemName: "chevron.right").foregroundStyle(.secondaryText)
+                Image(systemName: dashed ? "chevron.right" : "heart").foregroundStyle(.secondaryText)
             }
         }
         .padding(10)
         .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 18))
+        .overlay {
+            if dashed && answer == nil {
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(Color.unsure.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            }
+        }
         .contentShape(.rect(cornerRadius: 18))
     }
 }
@@ -254,12 +271,10 @@ private struct CheckDeck: View {
         NavigationStack {
             Group {
                 if index < people.count {
-                    SwipeDeck(
-                        cards: Array(people[index...].prefix(2)), showsLanes: true,
-                        decide: { candidate, swipe in
-                            choose(candidate, swipe)
-                            index += 1
-                        })
+                    SwipeDeck(cards: Array(people[index...].prefix(2))) { candidate, swipe in
+                        choose(candidate, swipe)
+                        index += 1
+                    }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
                 } else {
@@ -285,8 +300,8 @@ private struct CheckDeck: View {
     }
 }
 
-/// Send by holding: a fill sweeps across the button with rising taps, and letting go early takes it back and says
-/// to keep holding. VoiceOver sends with a plain activate, as holding is hard there.
+/// Send by holding: Goodhour's ring fills beside the title with rising taps, and letting go early takes it back and
+/// says to keep holding. VoiceOver sends with a plain activate, as holding is hard there.
 struct HoldToSend: View {
     let title: String
     let send: () -> Void
@@ -299,42 +314,49 @@ struct HoldToSend: View {
     private static let duration = 0.9
 
     var body: some View {
-        Text(hint && !holding ? "Keep holding to send" : title)
-            .font(.headline)
-            .foregroundStyle(Color(uiColor: .systemBackground))
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background {
-                GeometryReader { geometry in
-                    ZStack(alignment: .leading) {
-                        Color.primary
-                        Color.secondaryText.frame(width: geometry.size.width * progress)
-                    }
+        HStack(spacing: 10) {
+            HourMark(ring: max(progress, 0.02), dot: 0)
+                .frame(width: 22, height: 22)
+                .environment(\.colorScheme, .light)
+            Text(hint && !holding ? "Keep holding to send" : title)
+                .font(.headline)
+        }
+        .foregroundStyle(.black)
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .background {
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Color.white
+                    Color.swipeGlow.frame(width: geometry.size.width * progress)
                 }
             }
-            .clipShape(.capsule)
-            .contentShape(.capsule)
-            .onLongPressGesture(minimumDuration: Self.duration) {
-                holding = false
-                progress = 0
-                send()
-            } onPressingChanged: { pressing in
-                holding = pressing
-                if pressing {
-                    withAnimation(.linear(duration: Self.duration)) { progress = 1 }
-                    rampUp()
-                } else if progress < 1 {
-                    hint = true
-                    withAnimation(.easeOut(duration: 0.2)) { progress = 0 }
-                }
+        }
+        .clipShape(.capsule)
+        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+        .contentShape(.capsule)
+        .onLongPressGesture(minimumDuration: Self.duration) {
+            holding = false
+            haptic = Haptic(.thud)
+            progress = 0
+            send()
+        } onPressingChanged: { pressing in
+            holding = pressing
+            if pressing {
+                withAnimation(.linear(duration: Self.duration)) { progress = 1 }
+                rampUp()
+            } else if progress < 1 {
+                hint = true
+                withAnimation(.easeOut(duration: 0.2)) { progress = 0 }
             }
-            .haptic(haptic)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title.replacingOccurrences(of: "Hold to send", with: "Send"))
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { send() }
+        }
+        .haptic(haptic)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title.replacingOccurrences(of: "Hold to send", with: "Send"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { send() }
     }
 
-    /// Taps that come faster as the fill grows, while the finger stays down.
+    /// Taps that come faster as the ring fills, while the finger stays down.
     private func rampUp() {
         Task {
             for gap in [220, 180, 150, 120, 100] {
