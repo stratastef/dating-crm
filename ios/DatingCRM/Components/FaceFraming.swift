@@ -46,7 +46,27 @@ enum FaceFraming {
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let raw = properties?[kCGImagePropertyOrientation] as? UInt32
-        let orientation = raw.flatMap(CGImagePropertyOrientation.init(rawValue:)) ?? .up
+        return detectFace(in: image, orientation: raw.flatMap(CGImagePropertyOrientation.init(rawValue:)) ?? .up)
+    }
+
+    /// The same for a decoded image, as `PhotoCache` keeps them.
+    nonisolated static func detectFace(in image: UIImage) -> CGRect? {
+        guard let cgImage = image.cgImage else { return nil }
+        let orientation: CGImagePropertyOrientation = switch image.imageOrientation {
+        case .up: .up
+        case .down: .down
+        case .left: .left
+        case .right: .right
+        case .upMirrored: .upMirrored
+        case .downMirrored: .downMirrored
+        case .leftMirrored: .leftMirrored
+        case .rightMirrored: .rightMirrored
+        @unknown default: .up
+        }
+        return detectFace(in: cgImage, orientation: orientation)
+    }
+
+    nonisolated private static func detectFace(in image: CGImage, orientation: CGImagePropertyOrientation) -> CGRect? {
         let request = VNDetectFaceRectanglesRequest()
         do {
             try VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
@@ -65,7 +85,8 @@ private extension CGRect {
     nonisolated var area: CGFloat { width * height }
 }
 
-/// A photo loaded once with its face found, kept for the session so scrolling back does not run Vision again.
+/// A photo loaded once with its face found, kept for the session so scrolling back does not run Vision again. The
+/// photo itself comes from `PhotoCache`, so it also survives a relaunch.
 @Observable
 final class FramedPhotoLoader {
     struct Loaded {
@@ -82,20 +103,33 @@ final class FramedPhotoLoader {
 
     private(set) var loaded: Loaded?
 
+    /// The photo with its face if both are in memory: what `FramedPhoto` shows on its first frame.
+    static func cached(_ url: URL?) -> Loaded? {
+        url.flatMap { cache.object(forKey: $0 as NSURL)?.loaded }
+    }
+
+    /// Loads the photo and finds its face ahead of time, so its screen opens with it framed.
+    static func warm(_ urls: [URL]) async {
+        await PhotoCache.warm(urls)
+        for url in urls where cached(url) == nil { _ = await framed(url) }
+    }
+
     func load(_ url: URL?) async {
         guard let url else { loaded = nil; return }
-        if let entry = Self.cache.object(forKey: url as NSURL) {
-            loaded = entry.loaded
+        if let cached = Self.cached(url) {
+            loaded = cached
             return
         }
         loaded = nil
-        guard let (data, _) = try? await URLSession.shared.data(from: url), let image = UIImage(data: data) else {
-            return
-        }
-        let face = await Task.detached(priority: .userInitiated) { FaceFraming.detectFace(in: data) }.value
+        loaded = await Self.framed(url)
+    }
+
+    private static func framed(_ url: URL) async -> Loaded? {
+        guard let image = await PhotoCache.image(url) else { return nil }
+        let face = await Task.detached(priority: .userInitiated) { FaceFraming.detectFace(in: image) }.value
         let result = Loaded(image: image, face: face)
-        Self.cache.setObject(Entry(result), forKey: url as NSURL)
-        loaded = result
+        cache.setObject(Entry(result), forKey: url as NSURL)
+        return result
     }
 }
 
@@ -111,7 +145,8 @@ struct FramedPhoto<Placeholder: View>: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if let loaded = loader.loaded {
+            // From the cache on the first frame, before the task below has run.
+            if let loaded = FramedPhotoLoader.cached(url) ?? loader.loaded {
                 let rect = FaceFraming.rect(
                     imageSize: loaded.image.size, face: loaded.face, frame: geometry.size, window: window)
                 let fades = rect.maxY < geometry.size.height

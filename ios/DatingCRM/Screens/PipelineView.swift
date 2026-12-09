@@ -5,9 +5,9 @@ import SwiftUI
 struct PipelineView: View {
     let client: APIClient
     let push: Push
+    /// Holds the groups, prefetched at launch, so the tab opens with them.
+    let cache: TabCache
 
-    @State private var groups: [PipelineGroup] = []
-    @State private var loaded = false
     @State private var error: String?
     @State private var path: [Card] = []
     @State private var query = ""
@@ -15,6 +15,9 @@ struct PipelineView: View {
     @State private var collapsed: Set<String> = ["archived"]
     @State private var rating: Card?
     @Environment(\.motionReduced) private var motionReduced
+
+    private var groups: [PipelineGroup] { cache.pipeline ?? [] }
+    private var loaded: Bool { cache.pipeline != nil }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -144,13 +147,13 @@ struct PipelineView: View {
         do {
             let loaded = try await client.pipeline()
             withAnimation(motionReduced ? .easeInOut(duration: 0.25) : .spring(duration: 0.5, bounce: 0.25)) {
-                groups = loaded
+                cache.pipeline = loaded
             }
             error = nil
         } catch {
+            if Task.isCancelled { return }  // the user switched tabs; the next visit loads again
             self.error = "The Pipeline did not load. Tap to try again."
         }
-        loaded = true
     }
 
     private func save(_ card: Card) async {
