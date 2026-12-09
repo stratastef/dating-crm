@@ -195,14 +195,14 @@ struct SwipeDeck: View {
     /// The proposed Super Like (or Rose), asked once in a bubble over the card, with what it costs.
     private func superLike(_ candidate: SwipeCandidate, _ item: PaidItem) -> some View {
         let name = itemName(item)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             Label("Worth a \(name)?", systemImage: "star")
                 .font(.headline)
                 .foregroundStyle(.yellow)
             if !item.reason.isEmpty {
-                Text(item.reason).fontDesign(.serif)
+                Text(item.reason).font(.subheadline).fontDesign(.serif).lineLimit(2)
             }
-            Text(item.cost.map { "It spends one of the ones your account holds (\($0))." } ?? "It spends one of the ones your account holds.")
+            Text(item.cost.map { "Uses one from your account (\($0))." } ?? "Uses one from your account.")
                 .font(.subheadline)
                 .fontDesign(.serif)
                 .foregroundStyle(.secondaryText)
@@ -214,7 +214,7 @@ struct SwipeDeck: View {
             }
             .disabled(answering)
         }
-        .padding(14)
+        .padding(12)
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .environment(\.colorScheme, .dark)
     }

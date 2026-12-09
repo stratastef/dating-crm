@@ -74,7 +74,7 @@ struct SwipeStylePreview: View {
                 ForEach(0..<2) { row in
                     GridRow {
                         ForEach(0..<3) { column in
-                            let off = row == 1 && column == 2
+                            let off = false  // the grid opens ticked; changes happen in the deck
                             RoundedRectangle(cornerRadius: 6)
                                 .fill(off ? AnyShapeStyle(.secondary.opacity(0.2)) : AnyShapeStyle(.accentSoft))
                                 .frame(width: 26, height: 34)

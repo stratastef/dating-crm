@@ -45,6 +45,8 @@ struct SwipeView: View {
                     off
                 } else if let sending {
                     SendingView(faces: sending)
+                        .transition(.asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.25).delay(0.3)),
+                                                removal: .opacity))
                 } else if loaded && candidates.isEmpty {
                     finished
                 } else if layout == .sorted {
@@ -154,9 +156,26 @@ struct SwipeView: View {
 
     private var deck: some View {
         VStack(alignment: .leading, spacing: 12) {
-            messages
+            if let error {
+                ErrorRow(text: error) { await refresh() }
+            }
             if !batch.isEmpty {
                 PileCounters(batch: batch, decided: decided, current: dealt.first?.suggestion ?? lastPile)
+                    // The notice sits over the counters for a moment, so the card and its buttons never move.
+                    .overlay {
+                        if let notice {
+                            Text(notice)
+                                .font(.footnote)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.8)
+                                .padding(.horizontal, 12)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .glassEffect(.regular, in: .rect(cornerRadius: 14))
+                                .transition(.opacity)
+                                .onTapGesture { withAnimation { self.notice = nil } }
+                        }
+                    }
+                    .animation(.snappy, value: notice)
             }
             let cards = Array(dealt.prefix(2))
             if !cards.isEmpty {
@@ -341,7 +360,7 @@ struct SwipeView: View {
         // A batch from the sorted grid: its liked faces fly into the ring while Undo is on offer.
         let likedFaces = decisions.filter { $0.swipe == .like }.map(\.candidate)
         if decisions.count > 1, !likedFaces.isEmpty {
-            sending = likedFaces
+            withAnimation(.easeOut(duration: 0.25)) { sending = likedFaces }
             Task {
                 try? await Task.sleep(for: .seconds(5))
                 withAnimation(.snappy) { sending = nil }
@@ -360,13 +379,21 @@ struct SwipeView: View {
     }
 
     private func send(_ decisions: [(candidate: SwipeCandidate, swipe: Swipe)]) async {
+        var unreached: [SwipeCandidate] = []
+        defer {
+            if let first = unreached.first {
+                let text = Self.unreachedText(unreached.map(\.name), app: first.app)
+                notice = text
+                Task {
+                    try? await Task.sleep(for: .seconds(6))
+                    if notice == text { withAnimation { notice = nil } }
+                }
+            }
+        }
         for (candidate, swipe) in decisions {
             do {
                 if try await !client.swipe(candidateID: candidate.id, swipe) {
-                    notice = """
-                    \(candidate.app.capitalized) couldn't be reached for \(candidate.name). Your \(swipe.rawValue) is \
-                    saved here: swipe \(candidate.name) there by hand.
-                    """
+                    unreached.append(candidate)
                 }
             } catch {
                 self.error = "Couldn't send your \(swipe.rawValue) on \(candidate.name). Tap to try again."
@@ -405,6 +432,17 @@ struct SwipeView: View {
         } catch {
             self.error = "Couldn't answer the Super Like. Tap to reload."
         }
+    }
+
+    /// "Tinder couldn't be reached for Cleo and 19 others. Saved here: swipe them there by hand."
+    static func unreachedText(_ names: [String], app: String) -> String {
+        let who = switch names.count {
+        case 1: names[0]
+        case 2: "\(names[0]) and \(names[1])"
+        default: "\(names[0]) and \(names.count - 1) others"
+        }
+        let them = names.count == 1 ? names[0] : "them"
+        return "\(app.capitalized) couldn't be reached for \(who). Saved here: swipe \(them) there by hand."
     }
 
     static func toastText(_ decisions: [(candidate: SwipeCandidate, swipe: Swipe)]) -> String {

@@ -496,7 +496,7 @@ CANDIDATES = [
         2,
         "New in town. Show me your favourite bodega cat.",
         "like",
-        "Lives two miles away and is looking for something long-term.",
+        "Lives close by and is looking for something long-term.",
     ),
     (
         "hana",
