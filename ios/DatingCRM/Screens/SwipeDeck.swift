@@ -181,10 +181,14 @@ struct SwipeDeck: View {
     private func fling(_ candidate: SwipeCandidate, _ swipe: Swipe) {
         guard flying == nil || flying?.candidate.id != candidate.id else { return }
         withAnimation(.easeOut(duration: 0.15)) { asking = false }
+        // The drag belongs to the card that leaves: reset in the same frame, so the next card never picks it up.
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) {
+            if !motionReduced { flying = Flying(candidate: candidate, swipe: swipe, offset: drag) }
+            drag = .zero
+        }
         if !motionReduced {
-            var instant = Transaction()
-            instant.disablesAnimations = true
-            withTransaction(instant) { flying = Flying(candidate: candidate, swipe: swipe, offset: drag) }
             let out = CGSize(width: swipe == .like ? 640 : -640, height: drag.height + 40)
             withAnimation(.easeIn(duration: 0.24)) {
                 flying?.offset = out
@@ -192,10 +196,7 @@ struct SwipeDeck: View {
                 if flying?.candidate.id == candidate.id { flying = nil }
             }
         }
-        withAnimation(.snappy(duration: 0.3)) {
-            drag = .zero
-            decide(candidate, swipe)
-        }
+        withAnimation(.snappy(duration: 0.3)) { decide(candidate, swipe) }
     }
 
     /// Pass, Super Like and Like as three round buttons. The one being dragged towards grows.

@@ -161,6 +161,10 @@ struct SwipeView: View {
             }
             if !batch.isEmpty {
                 PileCounters(batch: batch, decided: decided, current: dealt.first?.suggestion ?? lastPile)
+                    // Out before the notice comes in, back after it has gone: the two never show at once.
+                    .opacity(notice == nil ? 1 : 0)
+                    .animation(notice == nil ? .easeIn(duration: 0.15).delay(0.15) : .easeOut(duration: 0.15),
+                               value: notice == nil)
                     // The notice sits over the counters for a moment, so the card and its buttons never move.
                     .overlay {
                         if let notice {
@@ -172,11 +176,12 @@ struct SwipeView: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 // Opaque, so the counters under it never read through while it comes or goes.
                                 .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 14))
-                                .transition(.opacity)
+                                .transition(.asymmetric(
+                                    insertion: .opacity.animation(.easeIn(duration: 0.15).delay(0.15)),
+                                    removal: .opacity.animation(.easeOut(duration: 0.15))))
                                 .onTapGesture { withAnimation { self.notice = nil } }
                         }
                     }
-                    .animation(.snappy, value: notice)
             }
             let cards = Array(dealt.prefix(2))
             if !cards.isEmpty {
