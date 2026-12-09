@@ -27,6 +27,7 @@ struct YouView: View {
     /// The Haptics switch (`HapticsSetting`): kept on this phone only.
     @AppStorage(HapticsSetting.key) private var haptics = true
     @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
+    @AppStorage(DeveloperMode.key) private var developerMode = false
     /// The first row's id, to scroll back to.
     private static let top = "top"
     @State private var replayingOnboarding = false
@@ -125,8 +126,17 @@ struct YouView: View {
                     Button { replayingOnboarding = true } label: {
                         SettingsLabel(title: "Replay onboarding", symbol: "sparkles")
                     }
+                    if developerMode {
+                        // Shown only while on, so turning it off is one tap; a long press on the version turns it on.
+                        Toggle(isOn: $developerMode) {
+                            SettingsLabel(title: "Developer mode", symbol: "hammer")
+                        }
+                        .tint(.green)
+                    }
                 } header: {
                     header("Help")
+                } footer: {
+                    versionLine
                 }
                 Section {
                     Button { confirmsSignOut = true } label: {
@@ -253,6 +263,24 @@ struct YouView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
+    }
+
+    /// "Goodhour 1.0 (42)". A long press turns on developer mode: token paste and Hinge on Connect.
+    private var versionLine: some View {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return Text("Goodhour \(version) (\(build))")
+            .font(.footnote)
+            .foregroundStyle(.secondaryText)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, 8)
+            .contentShape(.rect)
+            .onLongPressGesture(minimumDuration: 2) {
+                guard !developerMode else { return }
+                Haptics.play(.done)
+                withAnimation { developerMode = true }
+            }
     }
 
     private func header(_ title: String) -> some View {

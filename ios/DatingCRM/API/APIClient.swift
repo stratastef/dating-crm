@@ -3,10 +3,17 @@ import Foundation
 /// A non-2xx answer from the server.
 struct APIError: LocalizedError, Equatable {
     let status: Int
+    /// The request that was refused, "POST /sign-in/code", for an error's "Details" tap.
+    var route: String?
+    /// The server's own word for the refusal (`detail` in its JSON, such as `wrong_code`), when it gave one.
+    var detail: String?
 
     var errorDescription: String? {
         status == 401 ? "The server rejected the API token." : "The server answered with status \(status)."
     }
+
+    /// Two refusals are the same when their status is: the route and detail are only shown, never checked.
+    static func == (lhs: APIError, rhs: APIError) -> Bool { lhs.status == rhs.status }
 }
 
 /// Every call to the server goes through this type. Add one method per route.
@@ -559,7 +566,11 @@ struct APIClient {
         }
         let (data, response) = try await transport(request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else { throw APIError(status: status) }
+        guard (200..<300).contains(status) else {
+            let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["detail"]
+                .map { $0 as? String ?? String(describing: $0) }
+            throw APIError(status: status, route: "\(method) /\(path)", detail: detail)
+        }
         return data
     }
 
