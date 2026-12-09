@@ -543,7 +543,7 @@ private struct UndoPill: View {
         Button(action: undo) {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.uturn.backward").font(.system(size: 14, weight: .bold))
-                Text("Undo").font(.subheadline.weight(.semibold))
+                Text("Undo").font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
                 Circle()
                     .trim(from: 0, to: left)
                     .stroke(Color.primary.opacity(0.6), style: StrokeStyle(lineWidth: 2, lineCap: .round))

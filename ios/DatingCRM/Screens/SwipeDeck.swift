@@ -448,6 +448,8 @@ struct DeckCard: View {
             }
             .padding(.horizontal, 14)
             .padding(.top, 10)
+            // Readable on a bright sky too.
+            .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
             .accessibilityHidden(true)
         }
     }
@@ -486,6 +488,7 @@ struct DeckCard: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 2)
                 .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.white, lineWidth: 4) }
+                .shadow(color: .black.opacity(0.45), radius: 4)
                 .rotationEffect(.degrees(dragged.swipe == .like ? -14 : 14))
                 .opacity(dragged.strength)
                 .padding(28)
