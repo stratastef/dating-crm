@@ -380,7 +380,7 @@ private struct SwipeLayoutStep: View {
                 if layout != SwipeLayout.allCases.last { Divider() }
             }
         } else {
-            HStack(alignment: .top, spacing: 10) {
+            EqualTiles(spacing: 10) {
                 ForEach(SwipeLayout.allCases) { layout in
                     SwipeLayoutChoice(layout: layout, selected: model.shownLayout == layout) {
                         Task { await model.chooseLayout(layout) }

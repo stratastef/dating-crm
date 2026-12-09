@@ -29,7 +29,7 @@ struct SwipeLayoutChoice: View {
                     .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(8)
             .overlay {
                 RoundedRectangle(cornerRadius: 22)
@@ -43,6 +43,36 @@ struct SwipeLayoutChoice: View {
         .accessibilityLabel(layout.title)
         .accessibilityHint(layout.summary)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// Tiles side by side, each the same width and as tall as the tallest, so two tiles stay the same size whatever
+/// their text.
+struct EqualTiles: Layout {
+    var spacing: CGFloat = 10
+
+    private func tileWidth(_ proposal: ProposedViewSize, count: Int) -> CGFloat {
+        let width = proposal.width ?? 320
+        return max(0, (width - spacing * CGFloat(max(count - 1, 0))) / CGFloat(max(count, 1)))
+    }
+
+    private func tileHeight(_ subviews: Subviews, width: CGFloat) -> CGFloat {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = tileWidth(proposal, count: subviews.count)
+        return CGSize(width: proposal.width ?? width * CGFloat(subviews.count), height: tileHeight(subviews, width: width))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = tileWidth(ProposedViewSize(width: bounds.width, height: nil), count: subviews.count)
+        let height = tileHeight(subviews, width: width)
+        for (index, subview) in subviews.enumerated() {
+            subview.place(
+                at: CGPoint(x: bounds.minX + CGFloat(index) * (width + spacing), y: bounds.minY),
+                proposal: ProposedViewSize(width: width, height: height))
+        }
     }
 }
 
