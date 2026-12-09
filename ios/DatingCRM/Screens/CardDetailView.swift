@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One card, as three pages side by side that the user swipes between: Chat, the match's full profile
 /// (`MatchProfileView`), and Details. The navigation bar shows the match's face and name over three dots for the
-/// pages named under the name (`PageTabs`); a tap on a name shows that page. Nothing else in the bar opens another
+/// pages named just under the bar (`PageTabs`); a tap on a name shows that page. Nothing else in the bar opens another
 /// view.
 ///
 /// Chat is a clean messenger: a short intro (face, name, how they matched, View profile, Open in the dating app),
@@ -84,28 +84,33 @@ struct CardDetailView: View {
             details.tag(Page.details)
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
+        // Under the bar, not in it: the face, name and tabs together are taller than a navigation bar, and in the
+        // bar they ran up under the status bar and down onto the page.
+        .safeAreaBar(edge: .top) {
+            PageTabs(page: $page)
+                .frame(maxWidth: .infinity)
+                .padding(.top, Space.xs)
+                .padding(.bottom, Space.s)
+        }
         .onChange(of: page) { if page != .chat && editingDraft { toggleEditing() } }
         .navigationTitle(card.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 2) {
-                    Button { showProfile(page == .chat) } label: {
-                        VStack(spacing: 2) {
-                            Avatar(name: card.name, photo: card.leadPhotoUrl, size: 36)
-                            Text(card.name)
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(1)
-                        }
+                Button { showProfile(page == .chat) } label: {
+                    VStack(spacing: 1) {
+                        Avatar(name: card.name, photo: card.leadPhotoUrl, size: 28)
+                        Text(card.name)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(card.name), \(page.title)")
-                    .accessibilityHint(page == .chat ? "Shows their profile" : "Shows the chat")
-                    .accessibilityAdjustableAction { direction in
-                        let next = page.rawValue + (direction == .increment ? 1 : -1)
-                        if let shown = Page(rawValue: next) { withAnimation { page = shown } }
-                    }
-                    PageTabs(page: $page)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(card.name), \(page.title)")
+                .accessibilityHint(page == .chat ? "Shows their profile" : "Shows the chat")
+                .accessibilityAdjustableAction { direction in
+                    let next = page.rawValue + (direction == .increment ? 1 : -1)
+                    if let shown = Page(rawValue: next) { withAnimation { page = shown } }
                 }
             }
         }
