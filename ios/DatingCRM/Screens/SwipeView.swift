@@ -5,14 +5,22 @@ import SwiftUI
 /// Undo leaves nothing on the dating app. With swiping Off, the tab says how to turn it on.
 struct SwipeView: View {
     let client: APIClient
+    /// Holds the level, layout and candidates (`SwipeTab`), prefetched at launch, so the tab opens with them.
+    let cache: TabCache
 
     // shortcut: Tinder is the only app with a connector. Add a picker when a second one can swipe.
     private let app = "tinder"
 
-    @State private var candidates: [SwipeCandidate] = []
-    @State private var layout: SwipeLayout?
-    @State private var swiping: AutonomyLevel?
-    @State private var loaded = false
+    private var swiping: AutonomyLevel? { cache.swipe?.swiping }
+    private var layout: SwipeLayout? { cache.swipe?.layout }
+    private var candidates: [SwipeCandidate] {
+        get { cache.swipe?.candidates ?? [] }
+        nonmutating set { cache.swipe?.candidates = newValue }
+    }
+    /// A load has come back, or failed: Find profiles and the empty state show.
+    @State private var attempted = false
+    private var loaded: Bool { cache.swipe != nil || attempted }
+    /// Find profiles is running.
     @State private var busy = false
     @State private var error: String?
     @State private var notice: String?
@@ -40,7 +48,7 @@ struct SwipeView: View {
         .toolbar {
             if loaded && swiping != .off {
                 Button("Find profiles") {
-                    Task { await load { try await client.suggestSwipes(app: app) } }
+                    Task { await findProfiles() }
                 }
                 .disabled(busy)
             }
@@ -97,6 +105,8 @@ struct SwipeView: View {
                         .tourSpotlight(.swipe)
                 } else if loaded {
                     empty
+                } else if error == nil {
+                    SkeletonPhotoCard()
                 }
             }
             .padding(.horizontal, 16)
@@ -154,25 +164,34 @@ struct SwipeView: View {
             .fontDesign(.serif)
     }
 
+    /// Level, layout and candidates in one step, so the screen never shows a new layout with old candidates.
     private func refresh() async {
-        await load {
-            swiping = try await client.autonomy()["swipe"] ?? .off
-            layout = try await client.swipeLayout()
-            return try await client.swipes()
+        do {
+            var tab = try await SwipeTab.load(client)
+            tab.candidates.removeAll { held.contains($0.id) }
+            cache.swipe = tab
+            done = 0
+            error = nil
+        } catch {
+            if Task.isCancelled { return }  // the user switched tabs; the next visit loads again
+            self.error = "Couldn't load the profiles. Tap to try again."
         }
+        attempted = true
     }
 
-    private func load(_ fetch: () async throws -> [SwipeCandidate]) async {
+    private func findProfiles() async {
         busy = true
         do {
-            candidates = try await fetch().filter { !held.contains($0.id) }
+            let found = try await client.suggestSwipes(app: app).filter { !held.contains($0.id) }
+            if cache.swipe == nil { cache.swipe = try await SwipeTab.load(client) }
+            candidates = found
             done = 0
             error = nil
         } catch {
             self.error = "Couldn't load the profiles. Tap to try again."
         }
         busy = false
-        loaded = true
+        attempted = true
     }
 
     /// Takes the candidates off the screen now and sends the swipes when the toast is gone, unless Undo comes first.

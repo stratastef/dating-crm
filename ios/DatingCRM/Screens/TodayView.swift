@@ -209,6 +209,7 @@ struct TodayView: View {
             reviewCount = loaded.review.count
             error = nil
         } catch {
+            if Task.isCancelled { return }  // the user switched tabs; the next visit loads again
             self.error = error.localizedDescription
         }
     }

@@ -18,7 +18,17 @@ struct MainTabView: View {
     @State private var tourStep = 0
     @State private var tourHaptic: Haptic?
     @Environment(\.tourHeld) private var tourHeld
+    @Environment(\.splashShowing) private var splashShowing
     @State private var spotlights = TourSpotlights()
+    /// What the other tabs show, prefetched once Today has loaded (`TabCache`).
+    @State private var cache: TabCache
+
+    init(client: APIClient, push: Push, signOut: @escaping () async throws -> Void) {
+        self.client = client
+        self.push = push
+        self.signOut = signOut
+        _cache = State(initialValue: TabCache(client: client))
+    }
 
     var body: some View {
         TabView(selection: $selection) {
@@ -26,17 +36,17 @@ struct MainTabView: View {
                 TodayView(client: client, openReview: { selection = .review }, reviewCount: $reviewCount)
             }
             Tab("Review", systemImage: "checklist", value: .review) {
-                NavigationStack { QueueView(client: client) }
+                NavigationStack { QueueView(client: client, review: cache.review) }
             }
             .badge(reviewCount)
             Tab("Pipeline", systemImage: "person.2", value: .pipeline) {
-                PipelineView(client: client, push: push)
+                PipelineView(client: client, push: push, cache: cache)
             }
             Tab("Swipe", systemImage: "rectangle.stack", value: .swipe) {
-                NavigationStack { SwipeView(client: client) }
+                NavigationStack { SwipeView(client: client, cache: cache) }
             }
             Tab("You", systemImage: "person.crop.circle", value: .you) {
-                NavigationStack { YouView(client: client, signOut: signOut) }
+                NavigationStack { YouView(client: client, cache: cache, signOut: signOut) }
             }
         }
         .modifier(StatusStrip(client: client, tab: selection))
@@ -67,6 +77,11 @@ struct MainTabView: View {
         // Blur photos is the server's setting; a change made on another phone shows from the next launch.
         .task {
             if let settings = try? await client.settings() { blurPhotos = settings.blurPhotos }
+        }
+        // The other tabs load behind Today once the splash has gone (Today has loaded by then), so their first
+        // visit shows content, not a skeleton. Once per launch.
+        .task(id: splashShowing) {
+            if !splashShowing { await cache.prefetch() }
         }
     }
 }
