@@ -203,6 +203,30 @@ def test_an_answer_that_is_neither_like_nor_pass_suggests_nothing(signed_in, llm
     assert suggestions(signed_in) == {}
 
 
+def test_an_unsure_screen_stores_the_question_and_waits_for_the_users_swipe(signed_in, llm):
+    llm.reply = "unsure\nClimbs like you, but far away.\nIs 25 miles too far?"
+
+    eve = suggestions(signed_in)["Eve"]
+
+    assert (eve["suggestion"], eve["reason"], eve["question"]) == (
+        "unsure", "Climbs like you, but far away.", "Is 25 miles too far?"
+    )
+    decided = signed_in.post(f"/swipes/{eve['id']}/decision", json={"decision": "like"}).json()
+    assert (decided["suggestion"], decided["decision"]) == ("unsure", "like")
+
+
+def test_unsure_without_a_question_suggests_nothing(signed_in, llm):
+    llm.reply = "unsure\nHard to say."
+
+    assert suggestions(signed_in) == {}
+
+
+def test_a_like_or_pass_has_no_question(signed_in, llm):
+    llm.reply = "like\nShe climbs.\nstray third line"
+
+    assert suggestions(signed_in)["Eve"]["question"] is None
+
+
 def test_a_failed_model_call_skips_that_profile_and_screens_it_next_time(signed_in, llm, monkeypatch):
     llm.reply = "like\nGood fit."
     calls = []
