@@ -29,24 +29,28 @@ struct SwipeDeck: View {
     var body: some View {
         VStack(spacing: 12) {
             ZStack {
-                if cards.count > 1 {
-                    DeckCard(candidate: cards[1])
-                        .scaleEffect(0.95)
-                        .offset(y: -12)
-                        .opacity(0.55)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-                if let top = cards.first {
-                    DeckCard(candidate: top, open: opener(top), dragged: dragged)
-                        .id(top.id)
-                        .offset(x: drag.width, y: motionReduced ? 0 : drag.height * 0.25)
-                        .rotationEffect(.degrees(motionReduced ? 0 : Double(drag.width / 20)), anchor: .bottom)
-                        .gesture(dragGesture(top))
-                        .accessibilityHint("Swipe right to like, left to pass.")
-                        .accessibilityAction(named: "Like") { fling(top, .like) }
-                        .accessibilityAction(named: "Pass") { fling(top, .pass) }
-                        .tourSpotlight(.swipe)
+                // One view per person, kept by id: when the top card goes, the card under it becomes the top one in
+                // place, with its photo already loaded, instead of a new view that starts blank.
+                ForEach(Array(cards.prefix(2).enumerated()).reversed(), id: \.element.id) { index, candidate in
+                    if index == 0 {
+                        DeckCard(candidate: candidate, open: opener(candidate), dragged: dragged)
+                            .offset(x: drag.width, y: motionReduced ? 0 : drag.height * 0.25)
+                            .rotationEffect(.degrees(motionReduced ? 0 : Double(drag.width / 22)), anchor: .bottom)
+                            .gesture(dragGesture(candidate))
+                            .accessibilityHint("Swipe right to like, left to pass.")
+                            .accessibilityAction(named: "Like") { fling(candidate, .like) }
+                            .accessibilityAction(named: "Pass") { fling(candidate, .pass) }
+                            .tourSpotlight(.swipe)
+                            .zIndex(1)
+                    } else {
+                        // The next card rises as the top one is dragged away, so it is already in place when it lands.
+                        DeckCard(candidate: candidate)
+                            .scaleEffect(0.95 + 0.05 * rise)
+                            .offset(y: -12 * (1 - rise))
+                            .opacity(0.55 + 0.45 * rise)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
             // At the card's top, so the name, details and Goodhour's read stay readable under it.
@@ -75,6 +79,9 @@ struct SwipeDeck: View {
         guard let open else { return nil }
         return { open(top) }
     }
+
+    /// How far the top card is on its way out, 0 to 1: drives the card under it.
+    private var rise: Double { min(1, abs(drag.width) / (Self.threshold * 1.6)) }
 
     /// Which way the card is being dragged, and how far (0 to 1, full at the threshold).
     private var dragged: (swipe: Swipe, strength: Double)? {
@@ -406,12 +413,11 @@ struct DeckCard: View {
     }
 
     /// Goodhour's call, stamped in the corner before the user does anything: LIKE (top right), PASS (top left), or
-    /// "? NOT SURE" in amber. Hidden while the card is dragged, when the big stamp takes over.
-    @ViewBuilder private var cornerStamp: some View {
-        if dragged == nil {
-            let unsure = candidate.suggestion == .unsure
-            let tint: Color = unsure ? .unsure : .white
-            VStack(spacing: -2) {
+    /// "? NOT SURE" in amber. Fades out as the card is dragged and the big stamp takes over.
+    private var cornerStamp: some View {
+        let unsure = candidate.suggestion == .unsure
+        let tint: Color = unsure ? .unsure : .white
+        return VStack(spacing: -2) {
                 Text(unsure ? "?" : candidate.suggestion == .like ? "LIKE" : "PASS")
                     .font(.system(size: 20, weight: .heavy))
                     .tracking(1)
@@ -426,8 +432,9 @@ struct DeckCard: View {
             .rotationEffect(.degrees(candidate.suggestion == .pass ? -10 : 10))
             .padding(.horizontal, 18)
             .padding(.top, 26)
+            // Fades as the big stamp comes in, instead of vanishing on the first point of the drag.
+            .opacity(1 - min(1, (dragged?.strength ?? 0) * 2.5))
             .accessibilityHidden(true)
-        }
     }
 
     @ViewBuilder private var dragStamp: some View {
