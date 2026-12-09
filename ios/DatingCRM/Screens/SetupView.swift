@@ -355,9 +355,8 @@ private struct SetupPageView: View {
         case .pastChats:
             "Show me how you text: a few chats that went well, and a few that didn't."
         case .voice:
-            model.pastChats.isEmpty
-                ? "A few taps on how you text. Pick what fits, or say it your way."
-                : "Let me read your chats to see how you text. Fix anything I get wrong."
+            // One line either way: it types before the chats are read, and the read can fail.
+            "Now, how you text. Tap what fits, or say it your way."
         case .autonomy:
             model.pastChats.contains { $0.outcome == .date || $0.outcome == .number }
                 ? "Thanks. I'll learn most from the chats that led somewhere."
@@ -619,7 +618,8 @@ private struct TapQuestions: View {
             }
             .padding(.top, 12)
             .id(question)
-            .transition(.opacity)
+            // The old question goes at once and the new one fades in, so the two never show on top of each other.
+            .transition(.asymmetric(insertion: .opacity, removal: .identity))
         }
     }
 
@@ -673,6 +673,7 @@ private struct ChipQuestion: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
                             .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
                             .frame(minHeight: 40)
                             .background(on ? Color.primary : Color(uiColor: .tertiarySystemFill), in: .capsule)
                             .contentShape(.capsule)
