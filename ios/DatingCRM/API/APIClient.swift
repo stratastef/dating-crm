@@ -233,6 +233,14 @@ struct APIClient {
         try await send("PUT", "voice/questionnaire", body: Self.encoder.encode(["answers": answers]))
     }
 
+    /// Claude's guesses at the questionnaire's answers, read from the user's imported past chats. Empty without
+    /// any; nothing is stored. `502` when Claude's reply was not usable.
+    func readChats() async throws -> [VoiceGuess] {
+        struct Guesses: Decodable { let guesses: [VoiceGuess] }
+        let read: Guesses = try await send("POST", "voice/read-chats")
+        return read.guesses
+    }
+
     /// Good dates per hour for every week with recorded time or a good date, oldest first, with the headline,
     /// this month's funnel and AI spend.
     func dashboard() async throws -> Dashboard {

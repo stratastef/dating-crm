@@ -55,6 +55,8 @@ struct SetupView: View {
                             next()
                         } finishLater: {
                             SetupHaptics.proceed()
+                            // The guesses on the voice page are what the user saw, so they count as kept.
+                            if page == .voice { Task { await model.keepGuesses() } }
                             finish()
                         }
                         .id(page)
@@ -148,6 +150,7 @@ struct SetupView: View {
         Task {
             // Keeping what is shown is a choice too, so these steps count as done.
             if page == .autonomy { await model.saveAutonomy() }
+            if page == .voice { await model.keepGuesses() }
             if page == .swipeLayout, model.swipeLayout == nil { await model.chooseLayout(model.shownLayout) }
         }
         go(to: index + 1)
@@ -277,7 +280,7 @@ private struct SetupPageView: View {
         case .preferences:
             model.lookingFor != nil || !model.ownWords.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .pastChats: model.confirmedCount > 0
-        case .voice: !model.answered.isEmpty
+        case .voice: !model.answered.isEmpty || model.guesses.contains(where: \.kept)
         case .autonomy: true
         case .swipeLayout: model.swipeLayout != nil
         case .datingApps: model.apps.contains { $0.state == .connected || $0.state == .copilotOnly }
@@ -297,6 +300,9 @@ private struct SetupPageView: View {
         case .pastChats:
             let count = model.confirmedCount
             return [count == 1 ? "Here's one of my chats" : "Here are \(count) of my chats"]
+        case .voice where !model.guesses.isEmpty:
+            let fixed = model.guesses.count(where: \.changed)
+            return [fixed == 0 ? "That's me" : "Mostly. Fixed \(fixed)"]
         case .voice:
             let count = model.answered.count
             let total = model.voice?.questions.count ?? count
@@ -347,7 +353,9 @@ private struct SetupPageView: View {
         case .pastChats:
             "Show me how you text: a few chats that went well, and a few that didn't."
         case .voice:
-            "A few questions about how you text. Short answers are fine."
+            model.pastChats.isEmpty
+                ? "A few taps on how you text. Pick what fits, or say it your way."
+                : "Let me read your chats to see how you text. Fix anything I get wrong."
         case .autonomy:
             model.pastChats.contains { $0.outcome == .date || $0.outcome == .number }
                 ? "Thanks. I'll learn most from the chats that led somewhere."
@@ -367,7 +375,7 @@ private struct SetupPageView: View {
         switch page {
         case .preferences: "What are you looking for?"
         case .pastChats: nil
-        case .voice: "In your own words"
+        case .voice: model.pastChats.isEmpty ? "How do you text?" : "Is this you?"
         case .autonomy: "How much should I do on my own?"
         case .swipeLayout: "How do you want to swipe?"
         case .datingApps: "Connect your dating apps"
@@ -441,33 +449,284 @@ private struct PreferencesStep: View {
     }
 }
 
+/// Voice: with past chats imported, Claude reads them and the panel lists how the user texts, each line with the
+/// message that shows it, to keep, untick or change. Whatever the chats can't show, or everything without chats, is
+/// asked with tap answers, one question at a time.
 private struct VoiceStep: View {
     @Bindable var model: SetupModel
 
     var body: some View {
         if let voice = model.voice {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(voice.questions, id: \.self) { question in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(question).font(.subheadline.weight(.semibold))
-                            GrowingField(
-                                label: question, prompt: "Your answer",
-                                text: Binding(get: { model.answers[question] ?? "" }, set: { model.answers[question] = $0 }))
-                        }
-                    }
-                }
-                .padding(.vertical, 12)
-            }
             // At large text sizes the panel scrolls inside itself, and the question above stays on screen.
-            .frame(maxHeight: 300)
+            ViewThatFits(in: .vertical) {
+                list(voice)
+                ScrollView { list(voice) }.frame(maxHeight: 360)
+            }
             .scrollDismissesKeyboard(.immediately)
+            .task { await model.readChats() }
+            .animation(.snappy(duration: 0.3), value: model.readingChats)
             .autosave(model.answered, saved: model.voice?.answers ?? model.answered) { await model.saveAnswers($0) }
         } else {
             Text("Your questions didn't load. Skip this one: it stays under You.")
                 .foregroundStyle(.secondaryText)
                 .padding(.vertical, 12)
         }
+    }
+}
+
+extension VoiceStep {
+    private func list(_ voice: Voice) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if model.readingChats {
+                ReadingChats()
+            } else {
+                ForEach($model.guesses) { $guess in
+                    GuessRow(guess: $guess, choices: voice.choices?[guess.question])
+                    Divider()
+                }
+                TapQuestions(model: model, questions: model.tapQuestions, choices: voice.choices ?? [:])
+            }
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+/// The guesses' shape while Claude reads the chats.
+private struct ReadingChats: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach([180, 150, 200] as [CGFloat], id: \.self) { width in
+                HStack(alignment: .top, spacing: 12) {
+                    Circle().fill(.skeleton).frame(width: 22, height: 22)
+                    VStack(alignment: .leading, spacing: 7) {
+                        SkeletonBar(width: width, height: 15)
+                        SkeletonBar(width: width + 40, height: 11)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 12)
+        .skeleton()
+        .accessibilityLabel("Reading your chats")
+    }
+}
+
+/// One guess: a check to keep it, the answer, the user's own message that shows it, and Change for tap answers.
+private struct GuessRow: View {
+    @Binding var guess: SetupModel.Guess
+    let choices: VoiceChoices?
+
+    @State private var changing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                Button {
+                    SetupHaptics.choice()
+                    guess.kept.toggle()
+                } label: {
+                    Image(systemName: guess.kept ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(guess.kept ? Color.primary : Color.secondaryText)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(minWidth: 26, minHeight: 44, alignment: .top)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(guess.answer)
+                .accessibilityValue(guess.kept ? "Kept" : "Left out")
+                .accessibilityHint("Keeps or leaves out this line about how you text.")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(guess.answer)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(guess.kept ? Color.primary : Color.secondaryText)
+                        .strikethrough(!guess.kept, color: .secondaryText)
+                    if !guess.quote.isEmpty {
+                        Text("\u{201C}\(guess.quote)\u{201D}")
+                            .font(.system(.subheadline, design: .serif))
+                            .foregroundStyle(.secondaryText)
+                            .lineLimit(2)
+                            .accessibilityLabel("From your chats: \(guess.quote)")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 1)
+                if choices != nil {
+                    Button(changing ? "Done" : "Change") {
+                        SetupHaptics.choice()
+                        withAnimation(.snappy(duration: 0.3)) { changing.toggle() }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.accent)
+                    .frame(minHeight: 44, alignment: .top)
+                    .accessibilityLabel(changing ? "Done changing" : "Change \(guess.answer)")
+                }
+            }
+            if changing, let choices {
+                ChipQuestion(
+                    choices: choices,
+                    answer: Binding(get: { guess.answer }, set: { guess.answer = $0; guess.kept = true }),
+                    label: guess.question)
+                    .padding(.leading, 34)
+                    .padding(.bottom, 8)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.top, 8)
+    }
+}
+
+/// The questions with tap answers, one at a time. A pick-one answer moves on by itself; Back and Next move by hand.
+private struct TapQuestions: View {
+    @Bindable var model: SetupModel
+    let questions: [String]
+    let choices: [String: VoiceChoices]
+
+    @State private var index = 0
+
+    var body: some View {
+        if questions.indices.contains(index) {
+            let question = questions[index]
+            VStack(alignment: .leading, spacing: 10) {
+                if questions.count > 1 {
+                    Text("Question \(index + 1) of \(questions.count)")
+                        .font(.footnote.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondaryText)
+                }
+                Text(question)
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let choice = choices[question] {
+                    ChipQuestion(choices: choice, answer: answer(question), label: question) { advance() }
+                } else {
+                    GrowingField(label: question, prompt: "Your answer", text: answer(question))
+                }
+                if questions.count > 1 {
+                    HStack {
+                        Button("Back") { move(-1) }.disabled(index == 0).opacity(index == 0 ? 0 : 1)
+                        Spacer()
+                        Button("Next") { move(1) }
+                            .disabled(index == questions.count - 1)
+                            .opacity(index == questions.count - 1 ? 0 : 1)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondaryText)
+                    .frame(minHeight: 44)
+                }
+            }
+            .padding(.top, 12)
+            .id(question)
+            .transition(.opacity)
+        }
+    }
+
+    private func answer(_ question: String) -> Binding<String> {
+        Binding(get: { model.answers[question] ?? "" }, set: { model.answers[question] = $0 })
+    }
+
+    private func move(_ step: Int) {
+        SetupHaptics.choice()
+        withAnimation(.snappy(duration: 0.3)) { index = min(max(index + step, 0), questions.count - 1) }
+    }
+
+    /// After a pick-one answer, the next question comes a moment later, so the pick is seen first.
+    private func advance() {
+        guard index < questions.count - 1 else { return }
+        let from = index
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard index == from else { return }
+            withAnimation(.snappy(duration: 0.3)) { index += 1 }
+        }
+    }
+}
+
+/// A question's tap answers as chips, and "My own words" for a typed answer. Pick-one replaces the pick; pick-any
+/// adds to it. `picked` runs after a pick-one choice is made.
+private struct ChipQuestion: View {
+    let choices: VoiceChoices
+    @Binding var answer: String
+    let label: String
+    var picked: () -> Void = {}
+
+    @State private var typing = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let current = SetupModel.picked(answer, from: choices.options)
+        VStack(alignment: .leading, spacing: 8) {
+            FlowLayout(spacing: 7) {
+                ForEach(choices.options, id: \.self) { option in
+                    let on = current.options.contains(option)
+                    Button {
+                        SetupHaptics.choice()
+                        toggle(option, in: current)
+                    } label: {
+                        Text(option)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 40)
+                            .background(on ? Color.primary : Color(uiColor: .tertiarySystemFill), in: .capsule)
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(option)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+                Button {
+                    SetupHaptics.choice()
+                    typing = true
+                    focused = true
+                } label: {
+                    Label("My own words", systemImage: "pencil")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondaryText)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 40)
+                        .overlay(Capsule().strokeBorder(Color.secondaryText.opacity(0.5), lineWidth: 1))
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .opacity(typing || !current.own.isEmpty ? 0 : 1)
+            }
+            if typing || !current.own.isEmpty {
+                TextField(
+                    "\(label), in your own words",
+                    text: Binding(
+                        get: { current.own },
+                        set: { typed in
+                            // Return is Done: a vertical field would type a newline.
+                            if typed.contains("\n") { focused = false }
+                            let own = typed.replacingOccurrences(of: "\n", with: " ")
+                            answer = SetupModel.answer(picking: current.options, from: choices.options, own: own)
+                        }),
+                    prompt: Text("In your own words").foregroundStyle(.secondaryText),
+                    axis: .vertical)
+                    .submitLabel(.done)
+                    .focused($focused)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 44)
+                    .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 20))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(choices.multi ? "\(label). Pick any." : label)
+    }
+
+    private func toggle(_ option: String, in current: (options: [String], own: String)) {
+        var options = current.options
+        if options.contains(option) {
+            options.removeAll { $0 == option }
+        } else if choices.multi {
+            options.append(option)
+        } else {
+            options = [option]
+        }
+        answer = SetupModel.answer(picking: options, from: choices.options, own: current.own)
+        if !choices.multi, !options.isEmpty { picked() }
     }
 }
 
