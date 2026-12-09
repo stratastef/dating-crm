@@ -1,11 +1,13 @@
 import SwiftUI
 import UIKit
 
-// The parts of the setup flow (docs/modules/setup.md): its haptics, Goodhour's typed lines, the hour ring that
-// shows progress, the color field behind the glass panel, and the panel's choice rows and segmented controls.
+// The parts of the setup flow (docs/modules/setup.md): its haptics, Goodhour's messages (typing dots, then the whole
+// line) and the user's sent replies, the typed question, the hour ring that shows progress, the color field behind the
+// glass panel, and the panel's choice rows and segmented controls.
 
 /// Setup's haptics, through UIKit's generators (`sensoryFeedback` did not play from the app root on the owner's
-/// iPhone). Three feels: a very light tick per typed letter, a light tick per choice, a firmer tap on Continue.
+/// iPhone). Four feels: a very light tick per typed letter of a question, a soft tap when Goodhour's message lands,
+/// a light tick per choice, a firmer tap on Continue.
 /// They follow the Haptics switch (`HapticsSetting`) and the iPhone's own switches.
 @MainActor
 enum SetupHaptics {
@@ -23,6 +25,12 @@ enum SetupHaptics {
     static func letter() {
         guard isOn else { return }
         letterGenerator.impactOccurred(intensity: letterIntensity)
+    }
+
+    /// Goodhour's message replacing its typing dots, like a text arriving.
+    static func received() {
+        guard isOn else { return }
+        letterGenerator.impactOccurred(intensity: 0.6)
     }
 
     /// A choice: an answer, an outcome chip, a segment, a source tile.
@@ -88,6 +96,119 @@ struct TypedText: View {
                 }
                 finished()
             }
+    }
+}
+
+/// iMessage's bubble metrics: 17 pt body text, 12 by 8 pt padding, 18 pt corners, about three quarters of the
+/// screen wide at most. The corner by the sender's side is tighter, where iMessage draws its tail.
+enum MessageBubble {
+    static let maxWidth: CGFloat = 290
+    static let radius: CGFloat = 18
+    static let tail: CGFloat = 5
+
+    /// Goodhour's side: grey, on the left.
+    static var received: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: radius, bottomLeadingRadius: tail, bottomTrailingRadius: radius, topTrailingRadius: radius)
+    }
+
+    /// The user's side: the label color (black in light mode, white in dark), like the Continue it came from.
+    static var sent: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: radius, bottomLeadingRadius: radius, bottomTrailingRadius: tail, topTrailingRadius: radius)
+    }
+}
+
+/// Three dots that pulse one after another, as in iMessage while the other side types.
+struct TypingDots: View {
+    var body: some View {
+        TimelineView(.animation) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { dot in
+                    // One wave every 1.2 s, each dot a little behind the one before.
+                    let wave = (sin(time * 2 * .pi / 1.2 - Double(dot) * 0.8) + 1) / 2
+                    Circle()
+                        .fill(Color.secondaryText)
+                        .frame(width: 8, height: 8)
+                        .opacity(0.35 + 0.65 * wave)
+                        .scaleEffect(0.85 + 0.15 * wave)
+                }
+            }
+        }
+        .frame(height: 22)
+        .padding(.horizontal, 4)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Goodhour's message: once `start` is true, typing dots in the bubble for a beat, then the whole line at once with a
+/// soft tap, then `finished`. With motion reduced the line shows at once. VoiceOver reads the line from the start.
+struct GoodhourMessage: View {
+    let text: String
+    var start = true
+    var finished: () -> Void = {}
+
+    @Environment(\.motionReduced) private var motionReduced
+    @State private var typing = false
+    @State private var shown = false
+
+    /// How long the dots show: longer for a longer line, as if typed, but never a wait.
+    private var typingTime: Duration {
+        .milliseconds(Int(min(max(550 + Double(text.count) * 9, 800), 1500)))
+    }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if shown {
+                Text(text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            } else {
+                TypingDots().transition(.opacity)
+            }
+        }
+        .font(.body)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color(uiColor: .secondarySystemFill), in: MessageBubble.received)
+        .frame(maxWidth: MessageBubble.maxWidth, alignment: .leading)
+        .scaleEffect(typing || shown ? 1 : 0.6, anchor: .bottomLeading)
+        .opacity(typing || shown ? 1 : 0)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .task(id: start) {
+            guard start, !shown else { return }
+            if motionReduced {
+                shown = true
+            } else {
+                SetupHaptics.prepare()
+                withAnimation(.spring(duration: 0.3, bounce: 0.2)) { typing = true }
+                guard (try? await Task.sleep(for: typingTime)) != nil else { return }
+                withAnimation(.spring(duration: 0.35, bounce: 0.15)) { shown = true }
+                SetupHaptics.received()
+                // Lets the bubble settle before the question starts under it.
+                guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
+            }
+            finished()
+        }
+    }
+}
+
+/// The user's answer as a sent text, right-aligned, in the label color.
+struct SentMessage: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.body)
+            .foregroundStyle(Color(uiColor: .systemBackground))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.primary, in: MessageBubble.sent)
+            .frame(maxWidth: MessageBubble.maxWidth, alignment: .trailing)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 

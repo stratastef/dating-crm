@@ -41,17 +41,28 @@ private extension UIColor {
 }
 
 /// A capsule in the label color: black in light mode, white in dark. For the one main action of a screen or item.
+/// Not `filled`, it sits on the system fill like a secondary capsule, and fills in when it turns true (setup's
+/// Continue, which fills once the page has an answer).
 struct PrimaryCapsuleStyle: ButtonStyle {
+    var filled: Bool
+
     @Environment(\.isEnabled) private var isEnabled
+
+    init(filled: Bool = true) {
+        self.filled = filled
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
-            .foregroundStyle(Color(uiColor: .systemBackground))
+            .foregroundStyle(filled ? Color(uiColor: .systemBackground) : Color.primary)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(.primary, in: .capsule)
+            .background {
+                Capsule().fill(filled ? Color.primary : Color(uiColor: .tertiarySystemFill))
+            }
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .animation(.snappy(duration: 0.25), value: filled)
     }
 }
 
