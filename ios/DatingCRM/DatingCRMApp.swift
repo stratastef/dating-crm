@@ -35,7 +35,10 @@ struct DatingCRMApp: App {
                         .transition(.opacity)
                 } else if let client = session.client {
                     let push = appDelegate.push
-                    MainTabView(client: client, push: push, signOut: session.signOut)
+                    MainTabView(client: client, push: push) {
+                        try await session.signOut()
+                        PhotoCache.clear()  // the next account sees none of these photos
+                    }
                         .task {
                             // A scripted simulator check (see `Session.init`) cannot answer the permission alert.
                             if ProcessInfo.processInfo.environment["DCRM_TOKEN"] == nil { await push.requestPermission() }
