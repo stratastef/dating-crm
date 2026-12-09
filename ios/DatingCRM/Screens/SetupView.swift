@@ -85,7 +85,8 @@ struct SetupView: View {
     /// page's text.
     private var slide: AnyTransition {
         motionReduced
-            ? .opacity
+            // The old page goes at once and the new one fades in, so the two never show in the same place.
+            ? .asymmetric(insertion: .opacity, removal: .identity)
             : .asymmetric(
                 insertion: .offset(y: forward ? 60 : -60)
                     .combined(with: .opacity.animation(.easeIn(duration: 0.25).delay(0.12))),
@@ -247,6 +248,8 @@ private struct SetupPageView: View {
                 .opacity(panelShown ? 1 : 0)
                 .offset(y: panelShown || motionReduced ? 0 : 24)
                 .animation(.spring(duration: 0.45, bounce: 0.15), value: lineTyped)
+                // Gone fast on Continue, before the sent texts fade in over its place.
+                .animation(.easeOut(duration: 0.1), value: sent == nil)
                 .allowsHitTesting(sent == nil)
                 // The sent texts take the panel's place, over it, so nothing above moves when they come.
                 .overlay(alignment: .topTrailing) {
@@ -256,13 +259,16 @@ private struct SetupPageView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .transition(motionReduced
-                            ? .opacity
+                            ? .opacity.animation(.easeIn(duration: 0.2).delay(0.1))
                             : .offset(y: 40).combined(with: .scale(scale: 0.85, anchor: .bottomTrailing))
-                                .combined(with: .opacity))
+                                .combined(with: .opacity.animation(.easeIn(duration: 0.2).delay(0.1))))
                     }
                 }
         }
         .padding(.bottom, 4)
+        // The panel growing or shrinking (a past chat confirmed) moves the thread above it with the same spring, not
+        // in one frame.
+        .animation(.snappy, value: model.pastChats)
     }
 
     /// Whether the page has an answer, which fills Continue. Autonomy always has one: the levels shown are kept.

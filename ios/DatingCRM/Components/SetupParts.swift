@@ -336,9 +336,13 @@ struct SegmentedChoice<Value: Hashable>: View {
     var label: String
 
     @Namespace private var thumb
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 0) {
+        // At accessibility text sizes the segments stack, so no title is cut short.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
             ForEach(options, id: \.self) { value in
                 let selected = value == selection
                 Button {
