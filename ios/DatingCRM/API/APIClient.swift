@@ -395,6 +395,37 @@ struct APIClient {
         let headers: [String: String]?
     }
 
+    // Tinder synced on the phone (`TinderPhoneSync`): the server never calls Tinder.
+
+    /// Tinder is signed in inside this app and syncs from the phone from now on. The server deletes any session
+    /// token it held and stops calling Tinder; drafts for Tinder are copied.
+    func syncTinderOnPhone() async throws {
+        try await data("PUT", "connectors/tinder/on-phone")
+    }
+
+    /// Every match tinder.com listed, as Tinder's own JSON: `{"matches": [{"has_messages": Bool, "match": {...}}]}`.
+    /// Answers the chats with something new, the only ones worth reading. `409`: Tinder is not synced on the phone.
+    func uploadTinderMatches(_ body: Data) async throws -> [TinderUnreadChat] {
+        let uploaded: TinderMatchesUploaded = try await send("POST", "connectors/tinder/phone-sync/matches", body: body)
+        return uploaded.read
+    }
+
+    /// One chat's messages, as Tinder's own JSON: `{"match_id", "them", "messages": [...]}`.
+    func uploadTinderMessages(_ body: Data) async throws {
+        try await data("POST", "connectors/tinder/phone-sync/messages", body: body)
+    }
+
+    /// Tinder refused the phone (`status`) or showed a check (`what`: `challenge`, `signed out`). The server stops
+    /// Tinder until the user signs in again; a busy answer (429, 5xx) changes nothing.
+    func reportTinderStopped(status: Int?, what: String) async throws {
+        try await data("POST", "connectors/tinder/phone-sync/stopped", body: Self.encoder.encode(TinderStopped(status: status, what: what)))
+    }
+
+    private struct TinderStopped: Encodable {
+        let status: Int?
+        let what: String
+    }
+
     /// Keeps the app copilot-only: the server deletes its session token and stops syncing, sending and
     /// swiping there. `connect` turns it back on.
     func chooseCopilotOnly(app: String) async throws {

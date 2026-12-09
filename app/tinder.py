@@ -49,20 +49,7 @@ class TinderConnector(Connector):
             for has_messages in (False, True):
                 for match in self._pages(client, "/v2/matches", "matches", {"message": int(has_messages)}):
                     self._person_of[match["_id"]] = match["person"]["_id"]
-                    preview = match.get("messages") or []
-                    # Newest by date, so the order of the preview list does not matter.
-                    newest = max(preview, key=lambda message: message["sent_date"], default=None)
-                    person = match["person"]
-                    matches.append(
-                        {
-                            "id": match["_id"],
-                            "name": person["name"],
-                            "has_messages": has_messages,
-                            "last_message_id": newest["_id"] if has_messages and newest else None,
-                            "photos": [photo["url"] for photo in person.get("photos", []) if photo.get("url")],
-                            "profile": _profile(person),
-                        }
-                    )
+                    matches.append(parse_match(match, has_messages))
         return matches
 
     def read_messages(self, token: str, match_id: str) -> list[dict]:
@@ -79,15 +66,7 @@ class TinderConnector(Connector):
                     raise
                 log.warning("Tinder refused one chat (%s) but the session still reads the profile", match_id)
                 raise OneChatRefused(f"Tinder refused the messages of match {match_id}") from error
-        return [
-            {
-                "id": message["_id"],
-                "sender": "them" if message["from"] == them else "me",
-                "body": message["message"],
-                "sent_at": message["sent_date"],
-            }
-            for message in messages
-        ]
+        return [parse_message(message, them) for message in messages]
 
     def send(self, token: str, match_id: str, text: str) -> dict:
         """Send one message to a match. Returns the sent message's `id` and `sent_at` (ISO 8601)."""
@@ -179,6 +158,34 @@ def _pace(request: httpx.Request) -> None:
     if wait > 0:
         time.sleep(wait)
     _last_request = time.monotonic()
+
+
+def parse_match(match: dict, has_messages: bool) -> dict:
+    """One match as Tinder's `/v2/matches` lists it, in the connector's shape (see `read_matches`). Also used for
+    matches the phone reads through tinder.com and uploads (`app.phone_sync`)."""
+    preview = match.get("messages") or []
+    # Newest by date, so the order of the preview list does not matter.
+    newest = max(preview, key=lambda message: message["sent_date"], default=None)
+    person = match["person"]
+    return {
+        "id": match["_id"],
+        "name": person["name"],
+        "has_messages": has_messages,
+        "last_message_id": newest["_id"] if has_messages and newest else None,
+        "photos": [photo["url"] for photo in person.get("photos", []) if photo.get("url")],
+        "profile": _profile(person),
+    }
+
+
+def parse_message(message: dict, them: str) -> dict:
+    """One message as Tinder lists it, in the connector's shape (see `read_messages`). `them` is the other
+    person's user id."""
+    return {
+        "id": message["_id"],
+        "sender": "them" if message["from"] == them else "me",
+        "body": message["message"],
+        "sent_at": message["sent_date"],
+    }
 
 
 def _age(birth_date: str | None) -> int | None:

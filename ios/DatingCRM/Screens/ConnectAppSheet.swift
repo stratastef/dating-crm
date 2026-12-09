@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Connect or Reconnect. Tinder: sign in to Tinder inside the app (see `TinderSignInView`), with pasting a
-/// session token as the fallback. Other apps: step-by-step instructions to get the token, and a field to paste it.
-/// The server stores the token, turns the connector on and syncs at once.
+/// Connect or Reconnect. Tinder: sign in to Tinder inside the app (see `TinderSignInView`), and the phone syncs it
+/// from then on (`TinderPhoneSync`): no token goes to the server, so the server never calls Tinder. Other apps:
+/// step-by-step instructions to get the token, and a field to paste it; the server stores the token, turns the
+/// connector on and syncs at once.
 struct ConnectAppSheet: View {
     let client: APIClient
     let app: String
@@ -13,17 +14,10 @@ struct ConnectAppSheet: View {
     @State private var error: String?
     @State private var connecting = false
     @State private var signingIn = false
-    @State private var showsPaste = false
 
-    /// How to paste each connector's session token by hand. Tinder shows it only in a desktop browser's
-    /// developer tools, so this is the fallback when in-app sign-in finds no token.
+    /// How to paste each connector's session token by hand. Not Tinder: a pasted token would put the server back
+    /// to calling Tinder, which got an account locked on 2026-12-08.
     static let steps = [
-        "tinder": [
-            "You need a computer for this. On it, sign in at tinder.com in Chrome or Firefox.",
-            "Open the developer tools (F12, or Option\u{2011}Command\u{2011}I on a Mac), choose the Network tab and reload the page.",
-            "Click any request to api.gotinder.com and copy the value of its X-Auth-Token request header.",
-            "Paste it below. A Mac signed in to your Apple Account shares its clipboard with this iPhone.",
-        ],
         // shortcut: Hinge has no website to copy a token from, so a script signs in by text message.
         "hinge": [
             "You need a computer with this app's code for this. In its folder, run: uv run python -m app.hinge_login +1 and your Hinge phone number.",
@@ -44,7 +38,7 @@ struct ConnectAppSheet: View {
                 if signsIn {
                     signInSection
                 }
-                if !signsIn || showsPaste {
+                if !signsIn {
                     pasteSections
                 }
             }
@@ -57,9 +51,9 @@ struct ConnectAppSheet: View {
                 }
             }
             .fullScreenCover(isPresented: $signingIn) {
-                TinderSignInView { token, headers in
+                TinderSignInView {
                     signingIn = false
-                    Task { await connect(token, headers: headers) }
+                    Task { await connectOnPhone() }
                 }
             }
         }
@@ -67,7 +61,10 @@ struct ConnectAppSheet: View {
 
     private var signInSection: some View {
         Section {
-            Text("Sign in to Tinder as you normally would. Goodhour keeps only the session Tinder gives back, never your password.")
+            Text("""
+            Sign in to Tinder as you normally would. Tinder stays signed in on this phone only, and Goodhour reads \
+            your matches from here when you open it. Goodhour never sees your password.
+            """)
                 .fontDesign(.serif)
             if connecting {
                 HStack(spacing: 10) {
@@ -85,13 +82,6 @@ struct ConnectAppSheet: View {
             .buttonStyle(.primaryCapsule)
             .listRowSeparator(.hidden)
             .disabled(connecting)
-            if !showsPaste {
-                Button("Paste a session token instead") { withAnimation { showsPaste = true } }
-                    .font(.footnote)
-                    .foregroundStyle(.secondaryText)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .listRowSeparator(.hidden)
-            }
         }
     }
 
@@ -127,24 +117,34 @@ struct ConnectAppSheet: View {
         }
     }
 
-    private func connect(_ token: String, headers: [String: String]? = nil) async {
+    /// Tinder signed in on this phone: the server stops calling Tinder, and the first phone sync starts now. It
+    /// runs in the background at a person's pace, so the sheet closes without waiting for it.
+    private func connectOnPhone() async {
         connecting = true
         defer { connecting = false }
         do {
-            try await client.connect(app: app, token: token, headers: headers)
+            try await client.syncTinderOnPhone()
         } catch {
             self.error = error.localizedDescription
             return
         }
-        // The server syncs at once. If Tinder refuses the server, say so here rather than closing on a
+        Task { await TinderPhoneSync.shared.run(client: client) }
+        onConnected()
+        dismiss()
+    }
+
+    private func connect(_ token: String) async {
+        connecting = true
+        defer { connecting = false }
+        do {
+            try await client.connect(app: app, token: token)
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        // The server syncs at once. If the app refuses the server, say so here rather than closing on a
         // connection that is already broken.
-        if var refused = await firstSyncRefusal() {
-            if app == "tinder" {
-                // The first call the server's sync makes, from this phone: tells a refused server (its address)
-                // apart from a refused session.
-                let phone = await TinderTokenScript.matchesStatus(token: token, headers: headers ?? [:])
-                refused += " From this phone, Tinder answers \(phone.map(String.init) ?? "nothing") to the same request."
-            }
+        if let refused = await firstSyncRefusal() {
             self.error = refused
             return
         }
@@ -159,7 +159,7 @@ struct ConnectAppSheet: View {
             guard let state = try? await client.connectedApps().first(where: { $0.app == app }) else { continue }
             if state.state == .broken {
                 let detail = state.alert?.error ?? state.alert?.reason ?? "it refused the session"
-                return "\(name) signed you in, but refused Goodhour's server: \(detail). Try again, or paste a token."
+                return "\(name) took the token, but refused Goodhour's server: \(detail). Try again with a fresh token."
             }
         }
         return nil
