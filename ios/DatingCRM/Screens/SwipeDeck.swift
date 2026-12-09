@@ -25,11 +25,15 @@ struct SwipeDeck: View {
     @State private var answering = false
     @State private var haptic: Haptic?
 
-    /// How far a card goes sideways before letting go swipes it.
-    private static let threshold: CGFloat = 110
+    /// How far a card goes sideways before letting go swipes it: a short thumb stroke, not half the screen.
+    private static let threshold: CGFloat = 72
+    /// A quicker flick than this (points a second, sideways) swipes from wherever it lets go.
+    private static let flick: CGFloat = 500
+    /// How far up a drag opens the full profile.
+    private static let lift: CGFloat = 110
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             ZStack {
                 // One view per person, kept by id and never swapped for another branch: when the top card goes, the
                 // card under it becomes the top one in place, photo loaded, and the swiped one flies off as itself.
@@ -56,6 +60,21 @@ struct SwipeDeck: View {
                 }
             }
             .tourSpotlight(.swipe)
+            // The streak straddles the card's bottom edge, out of the way of the name and the read.
+            .overlay(alignment: .bottom) {
+                if let streak, streak >= 3 {
+                    Text("🔥 \(streak) in a row")
+                        .font(.footnote.weight(.bold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(.ultraThinMaterial, in: .capsule)
+                        .background(Color.speaking.opacity(0.3), in: .capsule)
+                        .offset(y: 13)
+                        .transition(.scale.combined(with: .opacity))
+                        .accessibilityHidden(true)
+                }
+            }
+            .animation(.snappy, value: streak)
             // Above the lanes and buttons, so a card flying off passes over them.
             .zIndex(1)
             // At the card's top, so the name, details and Goodhour's read stay readable under it.
@@ -68,8 +87,11 @@ struct SwipeDeck: View {
                 }
             }
             if let top = cards.first {
-                lanes(top)
-                buttons(top)
+                // The lanes sit either side of the buttons, one row, so the card gets the height.
+                ZStack {
+                    lanes(top)
+                    buttons(top)
+                }
             }
         }
         .haptic(haptic)
@@ -124,7 +146,7 @@ struct SwipeDeck: View {
         return (drag.width > 0 ? .like : .pass, min(1, abs(drag.width) / Self.threshold))
     }
 
-    /// "← Overrule  🔥 7 in a row  Agree →" for a LIKE card, the other way round for a PASS card, "← Pass  Like →"
+    /// "← Overrule" and "Agree →" either side of the buttons for a LIKE card, the other way round for a PASS card, "← Pass  Like →"
     /// when Goodhour is not sure. Right is always Like.
     private func lanes(_ top: SwipeCandidate) -> some View {
         let words: (left: String, right: String) = switch top.suggestion {
@@ -140,24 +162,15 @@ struct SwipeDeck: View {
             }
             .font(.footnote)
             .foregroundStyle(.secondaryText)
-            if let streak, streak >= 3 {
-                Text("🔥 \(streak) in a row")
-                    .font(.footnote.weight(.bold))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(Color.speaking.opacity(0.25), in: .capsule)
-                    .transition(.scale.combined(with: .opacity))
-            }
         }
         .padding(.horizontal, 6)
         // The words swap with the card in one frame: a crossfade drew both sides on top of each other.
         .transaction { $0.animation = nil }
-        .animation(.snappy, value: streak)
         .accessibilityHidden(true)
     }
 
     private func dragGesture(_ top: SwipeCandidate) -> some Gesture {
-        DragGesture(minimumDistance: 12)
+        DragGesture(minimumDistance: 8)
             .onChanged { value in
                 // A tick as the card crosses the point where letting go swipes it, either way.
                 if (abs(value.translation.width) > Self.threshold) != (abs(drag.width) > Self.threshold) {
@@ -167,9 +180,11 @@ struct SwipeDeck: View {
             }
             .onEnded { value in
                 let width = value.translation.width, height = value.translation.height
-                if abs(width) > Self.threshold || abs(value.predictedEndTranslation.width) > Self.threshold * 2.5 {
+                let flicked = abs(value.velocity.width) > Self.flick && abs(width) > 24
+                    && (value.velocity.width > 0) == (width > 0)
+                if abs(width) > Self.threshold || flicked {
                     fling(top, width > 0 ? .like : .pass)
-                } else if height < -Self.threshold, abs(width) < Self.threshold, let open {
+                } else if height < -Self.lift, abs(width) < Self.threshold, let open {
                     withAnimation(.snappy) { drag = .zero }
                     open(top)
                 } else {

@@ -153,7 +153,7 @@ struct SwipeView: View {
     }
 
     private var deck: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             if let error {
                 ErrorRow(text: error) { await refresh() }
             }
@@ -191,7 +191,7 @@ struct SwipeView: View {
                     answer: answer)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 8)
         // Room for the Undo toast always, so the buttons never jump under a quick second tap.
         .padding(.bottom, 64)
     }
@@ -501,7 +501,7 @@ private struct ProgressStrip: View {
             .contentTransition(.numericText())
         }
         .padding(.horizontal, 6)
-        .frame(minHeight: 40)
+        .frame(minHeight: 30)
         .animation(.snappy, value: decided)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(decided.count) of \(batch.count) done: \(likes) liked, \(passes) passed, \(unsure) to answer")
