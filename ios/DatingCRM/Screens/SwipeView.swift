@@ -48,13 +48,33 @@ struct SwipeView: View {
                 } else if let sending {
                     SendingView(faces: sending)
                         .background(Color(uiColor: .systemBackground))
-                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        // In and out in one frame: a fade drew the ring over whatever came next.
+                        .transition(.identity)
                 } else if loaded && candidates.isEmpty {
                     finished
                 } else if layout == .sorted {
                     VStack(alignment: .leading, spacing: 0) {
-                        messages.padding(.horizontal, 16)
+                        if let error {
+                            ErrorRow(text: error) { await refresh() }.padding(.horizontal, 16)
+                        }
                         SwipeSorted(candidates: candidates, open: { profile = $0 }, send: decide, sentLine: sentLine)
+                            // The notice floats over the top for a moment, so the rows never move under a thumb.
+                            .overlay(alignment: .top) {
+                                if let notice {
+                                    Text(notice)
+                                        .font(.footnote)
+                                        .padding(12)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(Color(uiColor: .secondarySystemBackground),
+                                                    in: .rect(cornerRadius: 14))
+                                        .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+                                        .padding(.horizontal, 16)
+                                        .padding(.top, 4)
+                                        .transition(.opacity)
+                                        .onTapGesture { withAnimation { self.notice = nil } }
+                                }
+                            }
+                            .animation(.easeInOut(duration: 0.2), value: notice)
                     }
                 } else {
                     deck

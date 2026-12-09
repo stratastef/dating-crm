@@ -81,9 +81,11 @@ struct SwipeSorted: View {
     /// One serif sentence: the count, then Goodhour's split in a quieter voice.
     private var lead: some View {
         let count = candidates.count
+        let waiting = unsure.count(where: { choices[$0.id] == nil })
         if let sentLine, likes.isEmpty, passes.isEmpty {
             return (Text("\(sentLine) ").font(.system(size: 22, weight: .semibold, design: .serif))
-                + Text("\(count) still \(count == 1 ? "needs" : "need") you.")
+                + Text(waiting == 0 ? "Hold to send your answers."
+                    : "\(waiting) still \(waiting == 1 ? "needs" : "need") you.")
                 .font(.system(size: 16, design: .serif))
                 .foregroundStyle(.secondaryText))
                 .fixedSize(horizontal: false, vertical: true)
@@ -312,9 +314,21 @@ private struct CheckDeck: View {
                     .fontDesign(.serif)
                 }
             }
-            .navigationTitle(index < people.count ? "\(title) · \(index + 1) of \(people.count)" : title)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // The title and position in a fixed centre slot: a changing inline title jumped sideways.
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text(title).font(.headline)
+                        if index < people.count {
+                            Text("\(index + 1) of \(people.count)")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondaryText)
+                        }
+                    }
+                }
                 if index < people.count {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
@@ -350,7 +364,8 @@ struct HoldToSend: View {
                 .environment(\.colorScheme, .light)
             Text(hint && !holding ? "Keep holding to send" : title)
                 .font(.headline)
-                .contentTransition(.numericText())
+                // The count changes in one frame: an animated change blurred the label.
+                .transaction { $0.animation = nil }
         }
         .foregroundStyle(.black)
         .frame(maxWidth: .infinity, minHeight: 56)
