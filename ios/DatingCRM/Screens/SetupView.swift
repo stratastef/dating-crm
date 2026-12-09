@@ -304,8 +304,10 @@ private struct SetupPageView: View {
             let fixed = model.guesses.count(where: \.changed)
             return [fixed == 0 ? "That's me" : "Mostly. Fixed \(fixed)"]
         case .voice:
-            let count = model.answered.count
-            let total = model.voice?.questions.count ?? count
+            // Count what was answered on this page: a replay starts with every question answered.
+            let count = model.answeredHere.count(where: { model.answered[$0] != nil })
+            let total = model.tapQuestions.count
+            if count == 0 { return ["Kept my answers"] }
             return [count == total ? "Answered them all" : "Answered \(count) of \(total)"]
         case .autonomy:
             return [AutonomySections.jobs.map { job in
@@ -375,7 +377,7 @@ private struct SetupPageView: View {
         switch page {
         case .preferences: "What are you looking for?"
         case .pastChats: nil
-        case .voice: model.pastChats.isEmpty ? "How do you text?" : "Is this you?"
+        case .voice: model.guesses.isEmpty ? "How do you text?" : "Is this you?"
         case .autonomy: "How much should I do on my own?"
         case .swipeLayout: "How do you want to swipe?"
         case .datingApps: "Connect your dating apps"
@@ -622,7 +624,10 @@ private struct TapQuestions: View {
     }
 
     private func answer(_ question: String) -> Binding<String> {
-        Binding(get: { model.answers[question] ?? "" }, set: { model.answers[question] = $0 })
+        Binding(get: { model.answers[question] ?? "" }, set: {
+            model.answers[question] = $0
+            model.answeredHere.insert(question)
+        })
     }
 
     private func move(_ step: Int) {
@@ -630,7 +635,8 @@ private struct TapQuestions: View {
         withAnimation(.snappy(duration: 0.3)) { index = min(max(index + step, 0), questions.count - 1) }
     }
 
-    /// After a pick-one answer, the next question comes a moment later, so the pick is seen first.
+    /// After a first pick-one answer, the next question comes a moment later, so the pick is seen first. Changing a
+    /// pick stays on the question.
     private func advance() {
         guard index < questions.count - 1 else { return }
         let from = index
@@ -643,7 +649,7 @@ private struct TapQuestions: View {
 }
 
 /// A question's tap answers as chips, and "My own words" for a typed answer. Pick-one replaces the pick; pick-any
-/// adds to it. `picked` runs after a pick-one choice is made.
+/// adds to it, keeping any own words. `picked` runs after a pick-one choice on a question that had no answer.
 private struct ChipQuestion: View {
     let choices: VoiceChoices
     @Binding var answer: String
@@ -717,16 +723,22 @@ private struct ChipQuestion: View {
     }
 
     private func toggle(_ option: String, in current: (options: [String], own: String)) {
+        let first = answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard choices.multi else {
+            // Pick one: the chip is the whole answer, so it replaces a typed one too.
+            let on = current.options == [option] && current.own.isEmpty
+            typing = false
+            answer = on ? "" : option
+            if !on, first { picked() }
+            return
+        }
         var options = current.options
         if options.contains(option) {
             options.removeAll { $0 == option }
-        } else if choices.multi {
-            options.append(option)
         } else {
-            options = [option]
+            options.append(option)
         }
         answer = SetupModel.answer(picking: options, from: choices.options, own: current.own)
-        if !choices.multi, !options.isEmpty { picked() }
     }
 }
 

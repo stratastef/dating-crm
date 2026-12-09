@@ -193,6 +193,8 @@ final class SetupModel {
     /// True while Claude reads the past chats.
     var readingChats = false
     private var chatsRead = false
+    /// The tap questions answered on the voice page this time, for the text Continue sends.
+    var answeredHere: Set<String> = []
 
     /// Reads the past chats once, when the voice page opens with some imported. A failed read asks with taps instead.
     func readChats() async {
