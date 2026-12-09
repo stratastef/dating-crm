@@ -81,12 +81,16 @@ struct SetupView: View {
     }
 
     /// Forward, the page moves up and away as a text thread scrolls, and the next comes up from below; Back reverses it.
+    /// The old page fades out fast and moves only a little, so it is gone before it reaches the ring or meets the new
+    /// page's text.
     private var slide: AnyTransition {
         motionReduced
             ? .opacity
             : .asymmetric(
-                insertion: .offset(y: forward ? 120 : -120).combined(with: .opacity),
-                removal: .offset(y: forward ? -160 : 160).combined(with: .opacity))
+                insertion: .offset(y: forward ? 60 : -60)
+                    .combined(with: .opacity.animation(.easeIn(duration: 0.25).delay(0.12))),
+                removal: .offset(y: forward ? -40 : 40)
+                    .combined(with: .opacity.animation(.easeOut(duration: 0.12))))
     }
 
     private func topBar(_ page: SetupPage) -> some View {
@@ -203,6 +207,23 @@ private struct SetupPageView: View {
     @Environment(\.tourHeld) private var held
 
     var body: some View {
+        // Scrolls only when the page does not fit (the largest text sizes), so Continue can always be reached; it
+        // otherwise sits at the bottom as before.
+        GeometryReader { proxy in
+            ScrollView {
+                thread
+                    .frame(minHeight: proxy.size.height, alignment: .bottom)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    private var panelShown: Bool { sent == nil && (lineTyped || motionReduced) }
+
+    private var thread: some View {
         VStack(alignment: .leading, spacing: 14) {
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 6) {
@@ -222,22 +243,24 @@ private struct SetupPageView: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, 2)
             }
-            if let sent {
-                VStack(alignment: .trailing, spacing: 3) {
-                    ForEach(sent, id: \.self) { SentMessage(text: $0) }
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .transition(.asymmetric(
-                    insertion: .offset(y: 90).combined(with: .scale(scale: 0.7, anchor: .bottomTrailing))
-                        .combined(with: .opacity),
-                    removal: .opacity))
-            }
             panel
-                .opacity(sent == nil && (lineTyped || motionReduced) ? 1 : 0)
-                .offset(y: sent == nil && (lineTyped || motionReduced) ? 0 : 24)
-                .scaleEffect(sent == nil ? 1 : 0.96, anchor: .bottom)
+                .opacity(panelShown ? 1 : 0)
+                .offset(y: panelShown || motionReduced ? 0 : 24)
                 .animation(.spring(duration: 0.45, bounce: 0.15), value: lineTyped)
                 .allowsHitTesting(sent == nil)
+                // The sent texts take the panel's place, over it, so nothing above moves when they come.
+                .overlay(alignment: .topTrailing) {
+                    if let sent {
+                        VStack(alignment: .trailing, spacing: 3) {
+                            ForEach(sent, id: \.self) { SentMessage(text: $0) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .transition(motionReduced
+                            ? .opacity
+                            : .offset(y: 40).combined(with: .scale(scale: 0.85, anchor: .bottomTrailing))
+                                .combined(with: .opacity))
+                    }
+                }
         }
         .padding(.bottom, 4)
     }
@@ -288,19 +311,20 @@ private struct SetupPageView: View {
         }
     }
 
-    /// Continue: with an answer, it goes up as a sent text, then the page moves on. With motion reduced, at once.
+    /// Continue: with an answer, it becomes a sent text in the panel's place, then the page moves on.
     private func proceed() {
         guard sent == nil else { return }
         SetupHaptics.proceed()
         if page == .done { HourRing.play() }
         let reply = reply
-        guard !reply.isEmpty, !motionReduced else {
+        guard !reply.isEmpty else {
             next()
             return
         }
-        withAnimation(.spring(duration: 0.45, bounce: 0.2)) { sent = reply }
+        // With motion reduced the text still shows, faded in, so the thread reads the same.
+        withAnimation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { sent = reply }
         Task {
-            try? await Task.sleep(for: .milliseconds(800))
+            try? await Task.sleep(for: .milliseconds(motionReduced ? 700 : 800))
             next()
         }
     }
@@ -453,11 +477,14 @@ private struct AutonomyStep: View {
                         title: { $0 == .fullAutopilot ? "Full" : $0.title },
                         selection: Binding(get: { level }, set: { model.chooseAutonomy($0, job: job.key) }),
                         label: job.title)
-                    Text(level.summary)
-                        .font(.footnote)
-                        .foregroundStyle(.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .contentTransition(.opacity)
+                    // As tall as the longest summary, so changing a level never moves the page.
+                    ZStack(alignment: .topLeading) {
+                        ForEach(AutonomyLevel.allCases) { Text($0.summary).hidden() }
+                        Text(level.summary).contentTransition(.opacity)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 10)
             }
@@ -586,7 +613,7 @@ private struct OutcomeCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondaryText)
             }
-            if let evidence = chat.outcomeEvidence {
+            if let evidence = chat.outcomeEvidence, !evidence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("\u{201C}\(evidence)\u{201D}")
                     .font(.system(.subheadline, design: .serif))
                     .lineLimit(2)

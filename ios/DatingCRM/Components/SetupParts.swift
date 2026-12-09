@@ -160,12 +160,13 @@ struct GoodhourMessage: View {
 
     var body: some View {
         ZStack(alignment: .leading) {
+            // The dots go at once and the line fades in, so the two never show over each other.
             if shown {
                 Text(text)
                     .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2)), removal: .identity))
             } else {
-                TypingDots().transition(.opacity)
+                TypingDots().transition(.identity)
             }
         }
         .font(.body)

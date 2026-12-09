@@ -230,11 +230,19 @@ final class SetupModel {
         }
     }
 
+    /// Shows the label as confirmed at once (Continue fills on the tap, not when the server answers), and puts it back
+    /// if the save fails.
     func setOutcome(_ outcome: PastChat.Outcome, for chat: PastChat) async {
+        let before = pastChats
+        if let index = pastChats.firstIndex(where: { $0.id == chat.id }) {
+            pastChats[index].outcome = outcome
+            pastChats[index].outcomeBy = .user
+        }
         do {
             merge([try await client.setOutcome(outcome, pastChatID: chat.id)])
             error = nil
         } catch {
+            pastChats = before
             self.error = "The label was not saved. Check your connection, then try again."
         }
     }
