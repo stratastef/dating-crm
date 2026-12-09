@@ -11,7 +11,7 @@ struct DashboardView: View {
     var body: some View {
         List {
             if let error {
-                ErrorRow(text: error) { await load() }
+                InlineError(text: error) { await load() }
             }
             if dashboard == nil && error == nil {
                 SkeletonHeadline()
@@ -98,7 +98,7 @@ struct DashboardView: View {
             dashboard = try await client.dashboard()
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 }

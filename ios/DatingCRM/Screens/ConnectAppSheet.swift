@@ -76,7 +76,7 @@ struct ConnectAppSheet: View {
                 }
                 .frame(minHeight: 44)
             } else if let error {
-                Label(error, systemImage: "exclamationmark.triangle")
+                InlineError(text: error)
             }
             Button("Sign in to \(name)") {
                 error = nil
@@ -114,7 +114,7 @@ struct ConnectAppSheet: View {
                 .autocorrectionDisabled()
                 .frame(minHeight: 44)
             if let error, !signsIn {
-                Label(error, systemImage: "exclamationmark.triangle")
+                InlineError(text: error)
             }
             Button("Connect \(name)") { Task { await connect(trimmed) } }
                 .buttonStyle(.primaryCapsule)
@@ -133,7 +133,7 @@ struct ConnectAppSheet: View {
         do {
             try await client.connect(app: app, token: token, headers: headers)
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
             return
         }
         // The server syncs at once. If Tinder refuses the server, say so here rather than closing on a

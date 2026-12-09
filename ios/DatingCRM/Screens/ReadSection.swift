@@ -16,7 +16,7 @@ struct ReadSection: View {
     var body: some View {
         Section {
             if let error {
-                ErrorRow(text: error) { await load { try await client.read(cardID: cardID) } }
+                InlineError(text: error) { await load { try await client.read(cardID: cardID) } }
             }
             // On the first load, and while Claude reads the match for the first time.
             if reading && read.isEmpty && error == nil {
@@ -74,7 +74,7 @@ struct ReadSection: View {
             read = try await fetch()
             error = nil
         } catch {
-            self.error = "The match read did not load. Check your connection, then tap to try again."
+            self.error = "The match read did not load. Check your connection."
         }
     }
 

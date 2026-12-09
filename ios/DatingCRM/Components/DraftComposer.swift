@@ -78,7 +78,7 @@ struct DraftComposer: View {
             } else if card.stage.chatsInApp {
                 box {
                     if let error {
-                        ErrorRow(text: error) { await write() }
+                        InlineError(text: error) { await write() }
                     }
                     Button(busy ? "Writing…" : "Write draft") { Task { await write() } }
                         .buttonStyle(.primaryCapsule)
@@ -112,7 +112,7 @@ struct DraftComposer: View {
                     .padding(.horizontal, 6)
             }
             if let error {
-                ErrorRow(text: error) { await reload() }
+                InlineError(text: error) { await reload() }
             }
             HStack(spacing: 8) {
                 Button(inline.editing ? "Done" : "Edit", systemImage: inline.editing ? "checkmark" : "pencil", action: inline.edit)
@@ -174,7 +174,7 @@ struct DraftComposer: View {
                 }
             }
             if let error {
-                ErrorRow(text: error) { await reload() }
+                InlineError(text: error) { await reload() }
             }
             AdaptiveStack(spacing: 8) {
                 if copied {
@@ -233,7 +233,7 @@ struct DraftComposer: View {
                 ScrollView { about }
             }
             if let error {
-                ErrorRow(text: error) { await reload() }
+                InlineError(text: error) { await reload() }
             }
             AdaptiveStack(spacing: 8) {
                 Button("Hold") { Task { await hold(planned) } }
@@ -277,7 +277,7 @@ struct DraftComposer: View {
             error = nil
             needsVoice = true  // no style profile yet: the questionnaire, not an error
         } catch {
-            self.error = "No draft was written. Tap to try again."
+            self.error = "No draft was written."
         }
     }
 
@@ -287,7 +287,7 @@ struct DraftComposer: View {
             Text(draft.sendAt.map { "Goes out \(RelativeTime.at($0))" } ?? "Goes out soon").font(.headline)
             Inset { Text(draft.text) }
             if let error {
-                ErrorRow(text: error) { await reload() }
+                InlineError(text: error) { await reload() }
             }
             Button("Cancel") { Task { await unschedule(draft) } }
                 .buttonStyle(.secondaryCapsule)
@@ -305,7 +305,7 @@ struct DraftComposer: View {
         } catch let late as APIError where late.status == 409 {
             toast = Toast(text: "Too late to cancel the message to \(card.name).")
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
         await reload()
     }
@@ -345,7 +345,7 @@ struct DraftComposer: View {
             await reload()  // the draft comes back with Copy
         } catch {
             if send { haptic = Haptic(.fail) }
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 
@@ -356,7 +356,7 @@ struct DraftComposer: View {
         } catch let late as APIError where late.status == 409 {
             toast = Toast(text: "Too late to undo the message to \(card.name).")
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
         await reload()
     }
@@ -377,7 +377,7 @@ struct DraftComposer: View {
             await reload()
         } catch {
             haptic = Haptic(.fail)
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 
@@ -393,7 +393,7 @@ struct DraftComposer: View {
         } catch let late as APIError where late.status == 409 {
             toast = Toast(text: "Too late to hold the message to \(card.name).")
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
         await reload()
     }

@@ -16,7 +16,7 @@ struct CalendarView: View {
     var body: some View {
         List {
             if let error {
-                ErrorRow(text: error, retry: load)
+                InlineError(text: error, retry: load)
             }
             if connected == nil && error == nil {
                 SkeletonRow(kind: .text)
@@ -70,7 +70,7 @@ struct CalendarView: View {
         } catch let error as APIError where error.status == 503 {
             refused = "The server isn't set up for Google Calendar yet. It needs a Google OAuth client."
         } catch {
-            refused = error.localizedDescription
+            refused = error.friendly
         }
     }
 
@@ -79,7 +79,7 @@ struct CalendarView: View {
             connected = try await client.calendarConnected()
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 }

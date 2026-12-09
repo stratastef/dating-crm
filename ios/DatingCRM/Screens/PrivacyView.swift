@@ -15,7 +15,7 @@ struct PrivacyView: View {
     var body: some View {
         List {
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle")
+                InlineError(text: error)
             }
             if loaded {
                 Section {
@@ -71,7 +71,7 @@ struct PrivacyView: View {
             try await action()
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 }

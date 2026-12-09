@@ -16,7 +16,7 @@ struct PhotosView: View {
     var body: some View {
         List {
             if let error {
-                ErrorRow(text: error) { await run("Your photos did not load.") { photos = try await client.photos() } }
+                InlineError(text: error) { await run("Your photos did not load.") { photos = try await client.photos() } }
             }
             if !loaded && error == nil {
                 SkeletonRows(kind: .text, count: 3)
@@ -114,7 +114,7 @@ struct PhotosView: View {
             try await work()
             error = nil
         } catch {
-            self.error = "\(failed) Check your connection, then tap to try again."
+            self.error = "\(failed) Check your connection."
         }
     }
 }
@@ -155,7 +155,7 @@ private struct PhotoRow: View {
                 }
             }
             if let error {
-                ErrorRow(text: error) { await load() }
+                InlineError(text: error) { await load() }
             }
         }
         .padding(.vertical, 4)
@@ -214,7 +214,7 @@ private struct PhotoRow: View {
             error = nil
         } catch {
             if !Task.isCancelled {
-                self.error = "This photo did not load. Check your connection, then tap to try again."
+                self.error = "This photo did not load. Check your connection."
             }
         }
     }

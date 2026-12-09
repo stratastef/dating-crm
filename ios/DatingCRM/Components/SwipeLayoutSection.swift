@@ -11,7 +11,7 @@ struct SwipeLayoutSection: View {
     var body: some View {
         Section {
             if let error {
-                ErrorRow(text: error) { await load() }
+                InlineError(text: error) { await load() }
             }
             Picker("Swipe layout", selection: Binding { layout } set: { choose($0) }) {
                 ForEach(SwipeLayout.allCases) { layout in
@@ -41,7 +41,7 @@ struct SwipeLayoutSection: View {
             layout = try await client.swipeLayout()
             error = nil
         } catch {
-            self.error = "Couldn't load your Swipe layout. Tap to try again."
+            self.error = "Couldn't load your Swipe layout."
         }
     }
 
@@ -55,7 +55,7 @@ struct SwipeLayoutSection: View {
                 error = nil
             } catch {
                 layout = before
-                self.error = "Couldn't save your Swipe layout. Tap to try again."
+                self.error = "Couldn't save your Swipe layout."
             }
         }
     }

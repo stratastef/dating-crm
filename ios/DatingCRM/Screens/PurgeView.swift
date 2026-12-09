@@ -16,7 +16,7 @@ struct PurgeView: View {
     var body: some View {
         List {
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle")
+                InlineError(text: error)
             }
             Section {
                 HStack {
@@ -124,7 +124,7 @@ struct PurgeView: View {
             try await action()
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 }

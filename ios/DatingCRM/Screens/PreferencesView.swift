@@ -32,7 +32,7 @@ struct PreferencesView: View {
                 items("Must-haves", "Must-have", \.mustHaves, unsaved: wanted.mustHaves != saved.mustHaves)
                 items("Dealbreakers", "Dealbreaker", \.dealbreakers, unsaved: wanted.dealbreakers != saved.dealbreakers)
             } else if let error {
-                ErrorRow(text: error) { await load() }
+                InlineError(text: error) { await load() }
             } else {
                 SkeletonRows(kind: .text, count: 4)
             }
@@ -72,7 +72,7 @@ struct PreferencesView: View {
 
     @ViewBuilder private func failure(_ unsaved: Bool) -> some View {
         if let error, unsaved {
-            ErrorRow(text: error) { await save(wanted) }
+            InlineError(text: error) { await save(wanted) }
         }
     }
 
@@ -83,7 +83,7 @@ struct PreferencesView: View {
             saved = loaded
             error = nil
         } catch {
-            self.error = "Your preferences did not load. Check your connection, then tap to try again."
+            self.error = "Your preferences did not load. Check your connection."
         }
     }
 
@@ -93,7 +93,7 @@ struct PreferencesView: View {
             error = nil
         } catch {
             if !Task.isCancelled {
-                self.error = "Not saved. Check your connection, then tap to try again."
+                self.error = "Not saved. Check your connection."
             }
         }
     }

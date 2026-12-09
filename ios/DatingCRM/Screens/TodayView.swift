@@ -46,16 +46,18 @@ struct TodayView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 if let error {
-                    ErrorRow(text: error) { await load() }
+                    InlineError(text: error) { await load() }
                 }
                 if today == nil && error == nil {
                     SkeletonRows(kind: .card, count: 4)
                 }
                 if let today {
                     if today.isEmpty {
-                        ContentUnavailableView("Nothing for today", systemImage: "checkmark.circle")
-                            .fontDesign(.serif)
-                            .listRowBackground(Color.clear)
+                        EmptyState(
+                            "Nothing for today.",
+                            message: "Dates, follow-ups and plans land here on their day. Goodhour keeps the chats going meanwhile."
+                        )
+                        .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
                     group("Overdue", today.overdue, accent: true)
@@ -145,7 +147,7 @@ struct TodayView: View {
                 }
             }
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 
@@ -219,7 +221,8 @@ struct TodayView: View {
             error = nil
         } catch {
             if Task.isCancelled { return }  // the user switched tabs; the next visit loads again
-            self.error = error.localizedDescription
+            if today != nil && FriendlyError.isOffline(error) { return }  // offline: the status strip says so, and what shows stays
+            self.error = error.friendly
         }
     }
 

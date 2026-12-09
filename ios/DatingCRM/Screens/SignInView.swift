@@ -353,7 +353,7 @@ private struct DeveloperSignInView: View {
         do {
             try await session.signIn(serverURL: serverURL, token: token)
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 }

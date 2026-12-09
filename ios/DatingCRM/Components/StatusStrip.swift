@@ -3,12 +3,14 @@ import SwiftUI
 /// The status strip: the tab view's bottom accessory, on Liquid Glass, while something stops autopilot. It shows
 /// the first of the server's messages (`GET /status`, in priority order): a pause with Resume, the AI budget with
 /// the day it resets, or a broken connector with Reconnect, which opens Connected apps. Hidden when there is none.
-/// The close button hides the message it shows until the server's first message changes. Apply it to the
-/// `TabView` itself.
+/// The close button hides the message it shows until the server's first message changes. While the phone is offline
+/// the strip says that instead, ahead of everything (`Connectivity`): the screens keep what they last showed. Apply it
+/// to the `TabView` itself.
 struct StatusStrip: ViewModifier {
     let client: APIClient
     /// The selected tab: the strip reloads on every tab change, and every minute.
     let tab: MainTabView.AppTab
+    let connectivity: Connectivity
 
     /// The first of the server's messages, dismissed or not. The strip shows `shown`.
     @State private var message: StatusMessage?
@@ -21,8 +23,8 @@ struct StatusStrip: ViewModifier {
     func body(content: Content) -> some View {
         Group {
             if #available(iOS 26.1, *) {
-                content.tabViewBottomAccessory(isEnabled: shown != nil) { strip }
-            } else if shown != nil {
+                content.tabViewBottomAccessory(isEnabled: showing) { strip }
+            } else if showing {
                 // shortcut: iOS 26.0 cannot hide an accessory, so the tab view is rebuilt when the strip comes or
                 // goes and the tabs lose their place. Drop this branch once the deployment target is 26.1.
                 content.tabViewBottomAccessory { strip }
@@ -34,6 +36,8 @@ struct StatusStrip: ViewModifier {
             // A budget reached or a connector broken on the server shows within a minute.
             repeat { await load() } while (try? await Task.sleep(for: .seconds(60))) != nil
         }
+        // Back online: what the strip says may have changed meanwhile.
+        .onChange(of: connectivity.reconnects) { Task { await load() } }
         .haptic(haptic)
         .sheet(isPresented: $reconnecting, onDismiss: { Task { await load() } }) {
             NavigationStack {
@@ -48,8 +52,30 @@ struct StatusStrip: ViewModifier {
         Self.shown(message, dismissed: dismissed)
     }
 
+    /// Something to say: offline, or a message the user has not closed.
+    private var showing: Bool { connectivity.isOffline || shown != nil }
+
     @ViewBuilder private var strip: some View {
-        if let message = shown {
+        if let since = connectivity.offlineSince {
+            HStack(spacing: 10) {
+                Image(systemName: "wifi.slash")
+                    .foregroundStyle(.secondaryText)
+                    .accessibilityHidden(true)
+                Text(Connectivity.text(since: since))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 0)
+                // Nothing to tap: the phone tries again by itself once the connection is back.
+                Text("Retrying")
+                    .foregroundStyle(.secondaryText)
+            }
+            .font(.subheadline)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .accessibilityElement(children: .combine)
+            .accessibilityShowsLargeContentViewer()
+        } else if let message = shown {
             HStack(spacing: 10) {
                 Image(systemName: icon(message))
                     .foregroundStyle(.accent)  // the strip waits on the user

@@ -151,7 +151,7 @@ struct SwipeView: View {
 
     @ViewBuilder private var messages: some View {
         if let error {
-            ErrorRow(text: error) { await refresh() }
+            InlineError(text: error) { await refresh() }
         }
         if let notice {
             Text(notice).foregroundStyle(.secondaryText)
@@ -159,9 +159,7 @@ struct SwipeView: View {
     }
 
     private var empty: some View {
-        ContentUnavailableView("No profiles waiting", systemImage: "person.2",
-                               description: Text("Tap Find profiles to get suggestions.").foregroundStyle(.secondaryText))
-            .fontDesign(.serif)
+        EmptyState("No profiles waiting.", message: "Tap Find profiles and Goodhour lines up the next few, with a read on each.")
     }
 
     /// Level, layout and candidates in one step, so the screen never shows a new layout with old candidates.
@@ -174,7 +172,8 @@ struct SwipeView: View {
             error = nil
         } catch {
             if Task.isCancelled { return }  // the user switched tabs; the next visit loads again
-            self.error = "Couldn't load the profiles. Tap to try again."
+            if cache.swipe != nil && FriendlyError.isOffline(error) { return }  // offline: the status strip says so, and what shows stays
+            self.error = "Couldn't load the profiles."
         }
         attempted = true
     }
@@ -188,7 +187,7 @@ struct SwipeView: View {
             done = 0
             error = nil
         } catch {
-            self.error = "Couldn't load the profiles. Tap to try again."
+            self.error = "Couldn't load the profiles."
         }
         busy = false
         attempted = true
@@ -220,7 +219,7 @@ struct SwipeView: View {
                     """
                 }
             } catch {
-                self.error = "Couldn't send your \(swipe.rawValue) on \(candidate.name). Tap to try again."
+                self.error = "Couldn't send your \(swipe.rawValue) on \(candidate.name)."
                 done -= 1
                 restore([candidate])
             }

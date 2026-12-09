@@ -38,7 +38,7 @@ struct YourProfileView: View {
             VStack(alignment: .leading, spacing: Space.xl) {
                 hero
                 if failed && photos == nil {
-                    ErrorRow(text: "Your profile did not load. Check your connection, then tap to try again.") { await load() }
+                    InlineError(text: "Your profile did not load. Check your connection.") { await load() }
                         .padding(.horizontal, Space.l)
                 }
                 if !ideas.isEmpty { ideasCard }

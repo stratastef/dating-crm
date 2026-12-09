@@ -18,12 +18,21 @@ struct QueueView: View {
     @Namespace private var zoom
     /// Scrolled past the title: the floating pill shows.
     @State private var scrolled = false
+    /// The user's own action just took out the last item: "All caught up" draws its ring.
+    @State private var justCleared = false
     private static let top = "top"
 
+    /// Matches whose move it is, from the Pipeline's "Waiting for them": "All caught up" shows who's writing back.
+    var writingBack: [Card] = []
+    /// Switches to the Swipe tab, from "All caught up".
+    var openSwipe: () -> Void = {}
+
     /// `review` is the queue `TabCache` prefetched at launch, so the tab opens with it.
-    init(client: APIClient, review: ReviewQueue) {
+    init(client: APIClient, review: ReviewQueue, writingBack: [Card] = [], openSwipe: @escaping () -> Void = {}) {
         self.client = client
         _review = State(initialValue: review)
+        self.writingBack = writingBack
+        self.openSwipe = openSwipe
     }
 
     var body: some View {
@@ -41,14 +50,15 @@ struct QueueView: View {
                         .accessibilityAddTraits(.isHeader)
                         .id(Self.top)
                     if let error = review.error {
-                        ErrorRow(text: error) { await review.load() }
+                        InlineError(text: error) { await review.load() }
                     }
                     if !review.loaded && review.error == nil {
                         ForEach(0..<2, id: \.self) { SkeletonPhotoCard().accessibilityHidden($0 > 0) }
                     }
                     if review.loaded && review.items.isEmpty {
-                        ContentUnavailableView("Nothing to review", systemImage: "checkmark.circle")
-                            .fontDesign(.serif)
+                        CaughtUp(clearedToday: review.clearedToday, animate: justCleared,
+                                 writingBack: writingBack, openSwipe: openSwipe)
+                            .containerRelativeFrame(.vertical, alignment: .center) { height, _ in height * 0.8 }
                             .tourSpotlight(.review)
                     }
                     ForEach(review.items) { item in
@@ -140,6 +150,62 @@ struct QueueView: View {
         .haptic(haptic)
         // The user cleared the last waiting item: Today's count is at zero.
         .haptic(.done, trigger: review.cleared)
+        .onChange(of: review.cleared) { justCleared = true }
+        .onChange(of: review.items.isEmpty) { _, empty in
+            if !empty { justCleared = false }
+        }
+    }
+}
+
+/// Review with nothing left: the brand moment. The hour ring closes (drawn as the user clears the last item, already
+/// closed when the tab opens empty), with how many the user cleared today, who's writing back, and one next step.
+struct CaughtUp: View {
+    let clearedToday: Int
+    /// Draw the ring as it appears (the user just cleared the last item), rather than show it closed.
+    let animate: Bool
+    let writingBack: [Card]
+    let openSwipe: () -> Void
+
+    @Environment(\.motionReduced) private var motionReduced
+
+    var body: some View {
+        EmptyState("All caught up.", message: Self.message(clearedToday: clearedToday), centered: true) {
+            HourMark(draw: .init(drawn: true, duration: animate && !motionReduced ? 0.6 : 0, delay: 0.15))
+                .frame(width: 76, height: 76)
+                .padding(.bottom, Space.s)
+        } extra: {
+            if !writingBack.isEmpty {
+                VStack(spacing: Space.s) {
+                    HStack(spacing: -10) {
+                        ForEach(writingBack.prefix(3)) { card in
+                            Avatar(name: card.name, photo: card.leadPhotoUrl, size: 36)
+                                .overlay { Circle().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 3) }
+                        }
+                    }
+                    .accessibilityHidden(true)
+                    Text(Self.writingBack(writingBack.count))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondaryText)
+                }
+            }
+        } actions: {
+            Button("Open Swipe", action: openSwipe)
+                .buttonStyle(.secondaryCapsule)
+                .fixedSize()
+        }
+    }
+
+    static func message(clearedToday: Int) -> String {
+        let next = "Goodhour drafts the next replies as they come in."
+        return switch clearedToday {
+        case 0: next
+        case 1: "You cleared 1 today. \(next)"
+        default: "You cleared \(clearedToday) today. \(next)"
+        }
+    }
+
+    static func writingBack(_ count: Int) -> String {
+        count == 1 ? "1 match is writing back" : "\(count) matches are writing back"
     }
 }
 
@@ -455,7 +521,7 @@ private struct DraftItem: View {
                 review.error = nil
             } catch {
                 if send { haptic = Haptic(.fail) }
-                review.error = error.localizedDescription
+                review.error = error.friendly
             }
         }
     }
@@ -552,7 +618,7 @@ private struct HandoverItem: View {
                 review.remove(item)
                 review.error = nil
             } catch {
-                review.error = error.localizedDescription
+                review.error = error.friendly
             }
         }
     }
@@ -615,7 +681,7 @@ private struct PaidItemCard: View {
                 review.remove(item)
                 review.error = nil
             } catch {
-                review.error = error.localizedDescription
+                review.error = error.friendly
             }
         }
     }
@@ -635,7 +701,7 @@ private struct CandidateProfile: View {
             if let candidate {
                 MatchProfileView(client: client, person: .init(candidate: candidate), inline: true)
             } else if let error {
-                ErrorRow(text: error) { await load() }
+                InlineError(text: error) { await load() }
                     .padding(.horizontal, 14)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -652,7 +718,7 @@ private struct CandidateProfile: View {
             candidate = try await client.swipes().first { $0.id == candidateID }
             error = candidate == nil ? "This profile no longer waits for a swipe." : nil
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 }

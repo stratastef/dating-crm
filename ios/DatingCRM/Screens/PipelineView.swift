@@ -12,18 +12,21 @@ struct PipelineView: View {
     @State private var path: [Card] = []
     @State private var query = ""
     @State private var adding = false
+    @State private var connecting = false
     @State private var collapsed: Set<String> = ["archived"]
     @State private var rating: Card?
     @Environment(\.motionReduced) private var motionReduced
 
     private var groups: [PipelineGroup] { cache.pipeline ?? [] }
     private var loaded: Bool { cache.pipeline != nil }
+    /// A dating app syncs (or drafts) already: the empty Pipeline offers only adding a match by hand.
+    private var connected: Bool { cache.you?.apps?.contains { $0.state != .notConnected } ?? false }
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
                 if let error {
-                    ErrorRow(text: error) { await load() }
+                    InlineError(text: error) { await load() }
                 }
                 if !loaded && error == nil {
                     SkeletonRows(kind: .card, count: 6)
@@ -43,12 +46,22 @@ struct PipelineView: View {
             }
             .overlay {
                 if loaded && groups.isEmpty && error == nil {
-                    ContentUnavailableView(
-                        "No cards yet", systemImage: "person.2",
-                        description: Text("Matches from a connected app show up here. Add one by hand with the plus button.")
-                            .foregroundStyle(.secondaryText)
-                    )
-                    .fontDesign(.serif)
+                    EmptyState(
+                        "Your matches will line up here, by who's next.",
+                        message: "Connect a dating app and Goodhour brings them in. Matching somewhere else? Add one by hand."
+                    ) {
+                        if connected {
+                            Button("Add a match by hand") { adding = true }
+                                .buttonStyle(.primaryCapsule)
+                        } else {
+                            Button("Connect a dating app") { connecting = true }
+                                .buttonStyle(.primaryCapsule)
+                            Button("Add a match by hand") { adding = true }
+                                .fontWeight(.semibold)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                    }
+                    .padding(.horizontal, Space.xl)
                 }
             }
             .navigationTitle("Pipeline")
@@ -56,6 +69,12 @@ struct PipelineView: View {
             .searchToolbarBehavior(.minimize)
             .toolbar {
                 Button("Add card", systemImage: "plus") { adding = true }
+            }
+            .sheet(isPresented: $connecting, onDismiss: { Task { await load() } }) {
+                NavigationStack {
+                    ConnectedAppsView(client: client)
+                        .toolbar { Button("Done") { connecting = false } }
+                }
             }
             .sheet(isPresented: $adding) {
                 NewCardSheet(client: client) { _ in Task { await load() } }
@@ -152,7 +171,8 @@ struct PipelineView: View {
             error = nil
         } catch {
             if Task.isCancelled { return }  // the user switched tabs; the next visit loads again
-            self.error = "The Pipeline did not load. Tap to try again."
+            if loaded && FriendlyError.isOffline(error) { return }  // offline: the status strip says so, and what shows stays
+            self.error = "The Pipeline did not load."
         }
     }
 

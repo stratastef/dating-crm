@@ -77,7 +77,7 @@ struct BiosView: View {
                         .frame(minHeight: 44)
                     }
                     if failed == .rewrite {
-                        ErrorRow(text: "No rewrite came back. Check your connection, then tap to try again.") {
+                        InlineError(text: "No rewrite came back. Check your connection.") {
                             await rewriteCurrent()
                         }
                     }
@@ -86,7 +86,7 @@ struct BiosView: View {
                     rewriteSection(rewrite)
                 }
             } else if failed == .load {
-                ErrorRow(text: "Your bio did not load. Check your connection, then tap to try again.") { await load() }
+                InlineError(text: "Your bio did not load. Check your connection.") { await load() }
             } else {
                 SkeletonRows(kind: .text, count: 4)
             }
@@ -122,7 +122,7 @@ struct BiosView: View {
             }
             .disabled(busy)
             if failed == .accept {
-                ErrorRow(text: "Not saved. Check your connection, then tap to try again.") { await accept(rewrite) }
+                InlineError(text: "Not saved. Check your connection.") { await accept(rewrite) }
             }
         } header: {
             Text("Rewrite for \(app.capitalized)").foregroundStyle(Color.primary)

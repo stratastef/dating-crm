@@ -31,6 +31,13 @@ import UIKit
         await warmPhotos()
     }
 
+    /// After the phone was offline: reloads Review and the Pipeline, quietly. A failed load keeps what shows. Swipe
+    /// reloads on its next visit, since it holds swipes still waiting out their Undo.
+    func refresh() async {
+        await review.load()
+        if let groups = try? await client.pipeline() { pipeline = groups }
+    }
+
     /// The photos the tabs open with, after every tab's data: Review's faces and the first Swipe profiles framed
     /// (`FramedPhoto`), then the Pipeline's and Swipe's avatars.
     private func warmPhotos() async {

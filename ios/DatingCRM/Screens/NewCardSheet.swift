@@ -46,7 +46,7 @@ struct NewCardSheet: View {
             onAdded(try await client.addCard(name: trimmed(name), app: trimmed(app).lowercased(), stage: stage))
             dismiss()
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 
