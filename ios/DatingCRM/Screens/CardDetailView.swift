@@ -93,6 +93,13 @@ struct CardDetailView: View {
                 .padding(.top, Space.xs)
                 .padding(.bottom, Space.s)
         }
+        // On the pager, not on the chat page, like the tabs above. Inside a page the bar was the pager's scroll
+        // content, so the tab bar's scroll edge effect blurred it into a grey smear (Copy unreadable) on the phone.
+        .safeAreaBar(edge: .bottom) {
+            if page == .chat {
+                composer
+            }
+        }
         .onChange(of: page) { if page != .chat && editingDraft { toggleEditing() } }
         .navigationTitle(card.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -231,22 +238,26 @@ struct CardDetailView: View {
                 isEnabled: editingDraft
             )
         }
-        // Opens on the newest message (`load()` scrolls there), and stays there when the composer changes size.
+        // Opens on the newest message (`load()` scrolls there), and stays there when the composer changes size. A
+        // short chat sits at the bottom, on the composer, like a messenger's, not under the top with a gap below it.
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .defaultScrollAnchor(.bottom, for: .alignment)
         .scrollDismissesKeyboard(.interactively)
         .toast($toast)
-        .safeAreaBar(edge: .bottom) {
-            if let takes {
-                takesBar(takes)
-            } else {
-                DraftComposer(
-                    client: client, card: card, text: $draftText, toast: $toast, needsVoice: $needsVoice, reload: reload,
-                    sent: loadAfterSend,
-                    inline: .init(editing: editingDraft, edit: toggleEditing, writeAnother: { Task { await writeAnother() } }),
-                    request: request
-                )
-            }
+    }
+
+    /// The chat's bottom bar: the draft composer, or Keep the old one and Use this while the user picks a take.
+    @ViewBuilder private var composer: some View {
+        if let takes {
+            takesBar(takes)
+        } else {
+            DraftComposer(
+                client: client, card: card, text: $draftText, toast: $toast, needsVoice: $needsVoice, reload: reload,
+                sent: loadAfterSend,
+                inline: .init(editing: editingDraft, edit: toggleEditing, writeAnother: { Task { await writeAnother() } }),
+                request: request
+            )
         }
     }
 
