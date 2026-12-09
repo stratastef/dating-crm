@@ -21,7 +21,8 @@ router = APIRouter()
 
 # The groups, in the order the Pipeline lists them. A card gets the first group that matches; an Archived card
 # for which no reason applies is Archived (owner, 2026-11-25: Waiting for you wins, as the spec's group order says).
-Group = Literal["waiting_for_you", "handled_by_autopilot", "waiting_for_them", "texting_off_app", "archived"]
+# A snoozed card is Snoozed whatever else applies, except a pending handover and Archived (`place()`).
+Group = Literal["waiting_for_you", "handled_by_autopilot", "waiting_for_them", "texting_off_app", "snoozed", "archived"]
 
 # Why a card is Waiting for you, in precedence order: the first that applies is the card's `reason`.
 Reason = Literal[
@@ -74,7 +75,8 @@ def place(db: Connection, user_id: int, cards: list[dict]) -> None:
             params,
         ).all()
     )
-    today = datetime.now(user_zone(db, user_id)).date()  # the user's day, as on Today
+    now = datetime.now(user_zone(db, user_id))
+    today = now.date()  # the user's day, as on Today
     acting: dict[tuple[str, bool], bool] = {}  # (app, card linked to a match) -> chat autopilot may act now
 
     for card in cards:
@@ -96,9 +98,15 @@ def place(db: Connection, user_id: int, cards: list[dict]) -> None:
             )
 
         reason = _reason(card, drafts.get(card["id"], set()), today, handled)
+        card["autopilot_activity"] = None
+        # Snoozed hides the card from what waits on the user until its time, but a pending handover is urgent.
+        if is_snoozed(card, now) and reason != "handover" and card["stage"] != "archived":
+            card["reason"] = None
+            card["handover_trigger"] = None
+            card["pipeline_group"] = "snoozed"
+            continue
         card["reason"] = reason
         card["handover_trigger"] = triggers.get(card["id"]) if reason == "handover" else None
-        card["autopilot_activity"] = None
         if reason:
             card["pipeline_group"] = "waiting_for_you"
         elif card["stage"] == "archived":
@@ -115,6 +123,11 @@ def place(db: Connection, user_id: int, cards: list[dict]) -> None:
                 card["autopilot_activity"] = "drafting_reply" if last["sender"] == "them" else "sent_waiting"
         else:
             card["pipeline_group"] = "waiting_for_them"
+
+
+def is_snoozed(card: dict, now: datetime) -> bool:
+    """The card is snoozed: its `snoozed_until` is still ahead of `now`."""
+    return card["snoozed_until"] is not None and card["snoozed_until"] > now
 
 
 def _reason(card: dict, drafts: set[str], today: date, handled: bool) -> Reason | None:

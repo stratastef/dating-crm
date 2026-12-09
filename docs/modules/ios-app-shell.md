@@ -53,9 +53,8 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `AutonomySections(levels:choose:)` | `AutonomySections.swift` | One list section per job (Chat, Optimize profiles, Swipe) listing the four levels with `AutonomyLevel.summary`. The host loads the levels and saves the choice. Used by `AutopilotView`. |
 | `.autosave(value, saved:) { save }` | `Autosave.swift` | Saves a second after the last change and when the view goes away. Pass `value` as `saved` until loaded. Ignore errors from a cancelled save. |
 | `GrowingField(label:prompt:text:)` | `GrowingField.swift` | A text field that grows, hides the keyboard on return and takes taps on its whole 44 pt row. `label` is read by VoiceOver. |
-| `RatingPicker(title:rating:)` | `RatingPicker.swift` | The date's rating as one list section: 1 to 5 as 44 pt rows, each with its anchor ("Good: I'd like another date"), 4 and 5 marked "Good date", the footer "Good = rated 4 or 5." `rating` is nil until chosen. The rating sheet and the card's Details use it. |
 | `ErrorRow(text:retry:)` | `ErrorRow.swift` | A failed load or save next to what failed, in primary text with a red icon; tapping it retries. Borderless, so it can share a row with a field. |
-| `.skeleton()`, `Shimmer`, `SkeletonBar`, `SkeletonRow(kind:)`, `SkeletonRows(kind:count:)`, `SkeletonBubbles`, `SkeletonHeadline`, `SkeletonPhotoCard`, `.skeleton` | `Skeleton.swift` | Skeleton loading, in place of a spinner, on a first load only (a reload keeps what shows): grey shapes (`secondarySystemFill`, light and dark) where the content will land, so nothing jumps when it comes in. One light band sweeps across every shape on screen together; with `motionReduced` the shapes hold still. `.skeleton()` makes any shape shimmer, reads "Loading" once to VoiceOver and lets taps through. Row kinds: `.card` (`CardRow`'s shape), `.toggle`, `.text`, `.link`. Screens show a skeleton while their data is nil and there is no error; the error row replaces it. |
+| `.skeleton()`, `Shimmer`, `SkeletonBar`, `SkeletonRow(kind:)`, `SkeletonRows(kind:count:)`, `SkeletonBubbles`, `SkeletonHeadline`, `SkeletonPhotoCard`, `.skeleton` | `Skeleton.swift` | Skeleton loading, in place of a spinner, on a first load only (a reload keeps what shows): grey shapes (`secondarySystemFill`, light and dark) where the content will land, so nothing jumps when it comes in. One light band sweeps across every shape on screen together; with `motionReduced` the shapes hold still. `.skeleton()` makes any shape shimmer, reads "Loading" once to VoiceOver and lets taps through. Row kinds: `.card` (a card row's shape), `.toggle`, `.text`, `.link`. Screens show a skeleton while their data is nil and there is no error; the error row replaces it. |
 | `StatusStrip(client:tab:)` | `StatusStrip.swift` | The status strip, as a modifier on the `TabView`: its bottom accessory while `GET /status` has a message. Only `MainTabView` uses it. |
 | `\.motionReduced` | `Motion.swift` | True with Reduce Motion or Low Power Mode on. Read it before any spring, ring or color field and use a fade instead. |
 | `.tick`, `.tap`, `.press`, `.thud`, `.done`, `.alert`, `.fail`, `.count`; `Haptic`, `.haptic(_:)` and `.haptic(_:trigger:condition:)` | `Haptics.swift` | The haptics vocabulary as `SensoryFeedback` names (see "Splash and haptics"). Where one view plays several, set `haptic = Haptic(.press)` in the action and put `.haptic(haptic)` on a view that stays on screen. For one haptic on a value, `.haptic(.done, trigger: value)`. Never call `.sensoryFeedback` directly: `.haptic` is what the Haptics switch silences. |
@@ -99,8 +98,8 @@ Both follow `docs/brand/motion-and-haptics.md`.
 | Copy, Dismiss, Clear, Hold, Hand back, Pass, Undo | tap | Review items, `DraftComposer`, `HandoverBanner`, `SwipeView`, the toast's Undo |
 | A send fails as the user sends | fail | Review, `DraftComposer` |
 | A handover fires while the card is open | alert | `CardDetailView`, not on the first load |
-| A rating step, an autonomy level | tick | `RatingPicker`, `AutopilotView`, setup (`SetupHaptics`, see "Setup") |
-| Rate a date 4 or 5 / 1 to 3 | hour / tap | `DateRatingSheet` |
+| A rating step, an autonomy level, a filter chip, an app chip | tick | `RatingRow`, `AutopilotView`, setup (`SetupHaptics`, see "Setup"), `PipelineChips`, `NewCardSheet` |
+| Rate a date 4 or 5 | hour | the Pipeline's and Today's rating tiles, the card's Details |
 | A date set: the user picks Date set, or a reload of the open card shows it | hour | `CardDetailView` |
 | A pause on / off, Resume | thud / press | `AutopilotView` (the Autopilot switch and each app's), `StatusStrip` |
 | Approve a paid item | thud | Review, Swipe's Super Like |
@@ -120,8 +119,7 @@ No screen shows scroll bars: `DatingCRMApp` sets `.scrollIndicators(.hidden)` on
 
 ## Card rows
 
-Every `Card` carries its card summary (see "Cards and messages"): `stageChangedAt`, `stalled`, `lastMessage` (`LastMessage`: sender, body, sent time), `hot`, `pendingDraft`, `leadPhotoUrl`. A row reads only these, never `/queue`. `CardRow` (`Components/CardRow.swift`) is the A3 row: `Avatar` with the lead photo, the name with `TimeAgoText(date: card.lastActivity)` at the trailing edge (the last message, or the last stage change), "Chatting · Tinder", then the Hot, Stalled and Overdue badges. Name and time, and caption and badges, are each an `AdaptiveStack`, so they stack at accessibility sizes.
-`CardRow(card:) { status }` puts a status line between the name and the caption; `CardRow(card:)` has none.
+Every `Card` carries its card summary (see "Cards and messages"): `stageChangedAt`, `stalled`, `lastMessage` (`LastMessage`: sender, body, sent time), `hot`, `pendingDraft`, `leadPhotoUrl`. A row reads only these, never `/queue`. The Pipeline's row is `PipelineRow` (see "Pipeline"): two lines, the name with Hot and `TimeAgoText(date: card.lastActivity)` (the last message, or the last stage change), then the status line. Name and time are an `AdaptiveStack`, so they stack at accessibility sizes.
 
 ## API dates
 

@@ -77,7 +77,7 @@ struct SkeletonBar: View {
 /// What a list row looks like before it loads, in the shape of the row it stands in for.
 struct SkeletonRow: View {
     enum Kind {
-        /// `CardRow`: the face, then the name and "Chatting · Tinder".
+        /// A card row (`PipelineRow`): the face, then the name and a status line.
         case card
         /// A label with a switch.
         case toggle
