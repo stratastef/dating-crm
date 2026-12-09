@@ -69,15 +69,31 @@ struct SignInView: View {
     /// The step the panel shows.
     private var step: Field { codeSent ? .code : asksInvite ? .invite : .number }
 
-    /// The panel's gap above the keyboard. The letter keyboard (the invite code) draws about 7 pt above the edge it
-    /// reports to the safe area, where the number pads draw at it (measured in the iOS 26 simulator: 7 pt on the
-    /// number and code steps, 0.3 pt on the invite step with the same padding), so the invite step pads that much
-    /// more and every step shows the same 7 to 8 pt.
-    private var keyboardGap: CGFloat { step == .invite && focus == .invite ? 15 : 8 }
+    /// The keyboard's real top, bar included, which the panel keeps `keyboardGap` above.
+    @State private var keyboard = KeyboardTop()
+
+    /// The panel's gap above the keyboard, and above the home indicator while the keyboard is down: the panel's own
+    /// inner margin, so the glass reads as sitting on the keyboard with the same air as inside it.
+    private let keyboardGap: CGFloat = 12
 
     private var panelShown: Bool { arrived.contains(lastLine) || motionReduced }
 
     var body: some View {
+        // Read outside the keyboard, so `safeAreaInsets.bottom` is the home indicator's alone.
+        GeometryReader { screen in
+            content(homeIndicator: screen.safeAreaInsets.bottom)
+        }
+        .ignoresSafeArea(.keyboard)
+        // The app's root look: sign-in is shown outside the tabs, like setup.
+        .tint(.primary)
+        .modifier(MotionReducedReader())
+        .sheet(isPresented: $showsDeveloperSignIn) { DeveloperSignInView(session: session) }
+        .sheet(isPresented: $showsCountries) { CountryPicker(region: $region) }
+        .onChange(of: region) { national = PhoneNumber.formatted(national, region: region) }
+        .haptic(.fail, trigger: refusals)
+    }
+
+    private func content(homeIndicator: CGFloat) -> some View {
         ZStack {
             Color(uiColor: .systemBackground).ignoresSafeArea()
             SetupGlow()
@@ -93,7 +109,9 @@ struct SignInView: View {
                 // keyboard up on a small phone), and stay scrolled to the newest.
                 GeometryReader { proxy in
                     ScrollView {
+                        // Full width, so the bubbles sit on the left like received texts.
                         thread
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .frame(maxWidth: column)
                             .frame(maxWidth: .infinity)
                             .frame(minHeight: proxy.size.height, alignment: .bottom)
@@ -102,29 +120,26 @@ struct SignInView: View {
                     .scrollIndicators(.hidden)
                     .defaultScrollAnchor(.bottom)
                     .defaultScrollAnchor(.bottom, for: .sizeChanges)
-                    .scrollDismissesKeyboard(.interactively)
+                    // At once, not interactively: the panel follows the keyboard's posted frames, which an
+                    // interactive drag does not post while it moves.
+                    .scrollDismissesKeyboard(.immediately)
                 }
-                // The panel is outside the scroll view, pinned to the bottom: the same 8 pt above the keyboard (or
-                // the home indicator) on every step, whatever the messages above it do.
+                // The panel is outside the scroll view, `keyboardGap` above the keyboard's visible top (or the home
+                // indicator) on every step, with or without the suggestion or autofill bar.
                 panel
                     .frame(maxWidth: column)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 12)
-                    .padding(.bottom, keyboardGap)
+                    .padding(.bottom, keyboard.overlap > 0 ? keyboard.overlap + keyboardGap : homeIndicator + keyboardGap)
                     .opacity(panelShown ? 1 : 0)
                     .offset(y: panelShown || motionReduced ? 0 : 24)
                     .allowsHitTesting(panelShown)
                     .animation(.spring(duration: 0.45, bounce: 0.15), value: panelShown)
             }
             .padding(.horizontal, 10)
+            // The bottom is ours: the panel pads itself off the keyboard's real top.
+            .ignoresSafeArea(.container, edges: .bottom)
         }
-        // The app's root look: sign-in is shown outside the tabs, like setup.
-        .tint(.primary)
-        .modifier(MotionReducedReader())
-        .sheet(isPresented: $showsDeveloperSignIn) { DeveloperSignInView(session: session) }
-        .sheet(isPresented: $showsCountries) { CountryPicker(region: $region) }
-        .onChange(of: region) { national = PhoneNumber.formatted(national, region: region) }
-        .haptic(.fail, trigger: refusals)
     }
 
     private var thread: some View {
