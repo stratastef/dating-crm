@@ -170,7 +170,8 @@ struct SwipeView: View {
                                 .minimumScaleFactor(0.8)
                                 .padding(.horizontal, 12)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .glassEffect(.regular, in: .rect(cornerRadius: 14))
+                                // Opaque, so the counters under it never read through while it comes or goes.
+                                .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 14))
                                 .transition(.opacity)
                                 .onTapGesture { withAnimation { self.notice = nil } }
                         }

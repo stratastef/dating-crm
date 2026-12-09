@@ -83,6 +83,11 @@ final class FramedPhotoLoader {
 
     private(set) var loaded: Loaded?
 
+    /// A photo already loaded once, so a new view of it draws on its first frame instead of a blank one.
+    static func cached(_ url: URL?) -> Loaded? {
+        url.flatMap { cache.object(forKey: $0 as NSURL)?.loaded }
+    }
+
     func load(_ url: URL?) async {
         guard let url else { loaded = nil; return }
         if let entry = Self.cache.object(forKey: url as NSURL) {
@@ -116,7 +121,7 @@ struct FramedPhoto<Placeholder: View>: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if let loaded = loader.loaded {
+            if let loaded = loader.loaded ?? FramedPhotoLoader.cached(url) {
                 let rect = FaceFraming.rect(
                     imageSize: loaded.image.size, face: loaded.face, frame: geometry.size, window: window)
                 let fades = rect.maxY < geometry.size.height

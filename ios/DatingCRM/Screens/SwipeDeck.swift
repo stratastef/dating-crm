@@ -19,6 +19,8 @@ struct SwipeDeck: View {
 
     @Environment(\.motionReduced) private var motionReduced
     @State private var drag: CGSize = .zero
+    /// The card just swiped, flying off on its own while the next one is already the top card.
+    @State private var flying: Flying?
     @State private var asking = false
     @State private var answering = false
     @State private var haptic: Haptic?
@@ -29,37 +31,38 @@ struct SwipeDeck: View {
     var body: some View {
         VStack(spacing: 12) {
             ZStack {
-                // One view per person, kept by id: when the top card goes, the card under it becomes the top one in
-                // place, with its photo already loaded, instead of a new view that starts blank.
-                ForEach(Array(cards.prefix(2).enumerated()).reversed(), id: \.element.id) { index, candidate in
-                    if index == 0 {
-                        DeckCard(candidate: candidate, open: opener(candidate), dragged: dragged)
-                            .offset(x: drag.width, y: motionReduced ? 0 : drag.height * 0.25)
-                            .rotationEffect(.degrees(motionReduced ? 0 : Double(drag.width / 22)), anchor: .bottom)
-                            .gesture(dragGesture(candidate))
-                            .accessibilityHint("Swipe right to like, left to pass.")
-                            .accessibilityAction(named: "Like") { fling(candidate, .like) }
-                            .accessibilityAction(named: "Pass") { fling(candidate, .pass) }
-                            .tourSpotlight(.swipe)
-                            .zIndex(1)
-                    } else {
-                        // The next card rises as the top one is dragged away, so it is already in place when it lands.
-                        DeckCard(candidate: candidate)
-                            .scaleEffect(0.95 + 0.05 * rise)
-                            .offset(y: -12 * (1 - rise))
-                            .opacity(0.55 + 0.45 * rise)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+                // One view per person, kept by id and never swapped for another branch: when the top card goes, the
+                // card under it becomes the top one in place, photo loaded, and the swiped one flies off as itself.
+                ForEach(Array(shown.enumerated()).reversed(), id: \.element.id) { index, candidate in
+                    let flown = flying?.candidate.id == candidate.id ? flying : nil
+                    let top = flown == nil && index == (flying == nil ? 0 : 1)
+                    let resting = flown == nil && !top
+                    DeckCard(
+                        candidate: candidate, open: top ? opener(candidate) : nil,
+                        dragged: stamp(flown: flown, top: top))
+                        // The next card rises as the top one is dragged away, so it is in place when it lands.
+                        .scaleEffect(resting ? 0.95 + 0.05 * rise : 1)
+                        .opacity(resting ? 0.55 + 0.45 * rise : 1)
+                        .offset(offset(flown: flown, top: top))
+                        .rotationEffect(.degrees(rotation(flown: flown, top: top)), anchor: .bottom)
+                        .gesture(dragGesture(candidate), including: top ? .all : .subviews)
+                        .allowsHitTesting(top)
+                        .zIndex(flown != nil ? 2 : top ? 1 : 0)
+                        .accessibilityHidden(!top)
+                        .accessibilityHint("Swipe right to like, left to pass.")
+                        .accessibilityAction(named: "Like") { fling(candidate, .like) }
+                        .accessibilityAction(named: "Pass") { fling(candidate, .pass) }
+                        .transition(.opacity)
                 }
             }
+            .tourSpotlight(.swipe)
             // At the card's top, so the name, details and Goodhour's read stay readable under it.
             .overlay(alignment: .top) {
                 if asking, let top = cards.first, let item = top.paidItem, answer != nil {
                     superLike(top, item)
                         .padding(10)
                         .padding(.top, 14)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
                 }
             }
             if let top = cards.first {
@@ -78,6 +81,36 @@ struct SwipeDeck: View {
     private func opener(_ top: SwipeCandidate) -> (() -> Void)? {
         guard let open else { return nil }
         return { open(top) }
+    }
+
+    private struct Flying {
+        let candidate: SwipeCandidate
+        let swipe: Swipe
+        var offset: CGSize
+    }
+
+    /// The flying card, if any, then the top card and the one under it.
+    private var shown: [SwipeCandidate] {
+        let rest = cards.filter { $0.id != flying?.candidate.id }.prefix(2)
+        return (flying.map { [$0.candidate] } ?? []) + rest
+    }
+
+    /// The big stamp: full on a card flying off, growing with the drag on the top card, none under it.
+    private func stamp(flown: Flying?, top: Bool) -> (swipe: Swipe, strength: Double)? {
+        if let flown { return (swipe: flown.swipe, strength: 1) }
+        return top ? dragged : nil
+    }
+
+    private func offset(flown: Flying?, top: Bool) -> CGSize {
+        if let flown { return flown.offset }
+        if top { return CGSize(width: drag.width, height: motionReduced ? 0 : drag.height * 0.25) }
+        return CGSize(width: 0, height: -12 * (1 - rise))
+    }
+
+    private func rotation(flown: Flying?, top: Bool) -> Double {
+        guard !motionReduced else { return 0 }
+        if let flown { return Double(flown.offset.width / 22) }
+        return top ? Double(drag.width / 22) : 0
     }
 
     /// How far the top card is on its way out, 0 to 1: drives the card under it.
@@ -115,6 +148,9 @@ struct SwipeDeck: View {
             }
         }
         .padding(.horizontal, 6)
+        // The words swap with the card in one frame: a crossfade drew both sides on top of each other.
+        .transaction { $0.animation = nil }
+        .animation(.snappy, value: streak)
         .accessibilityHidden(true)
     }
 
@@ -140,40 +176,40 @@ struct SwipeDeck: View {
             }
     }
 
-    /// Sends the card off the side it was swiped to, then decides. With Reduce Motion it just goes.
+    /// Decides at once, so the next card, the lanes, the counters and the toast all move on together, and sends the
+    /// card off the side it was swiped to on its own. With Reduce Motion it just goes.
     private func fling(_ candidate: SwipeCandidate, _ swipe: Swipe) {
-        asking = false
-        let decided = {
+        guard flying == nil || flying?.candidate.id != candidate.id else { return }
+        withAnimation(.easeOut(duration: 0.15)) { asking = false }
+        if !motionReduced {
             var instant = Transaction()
             instant.disablesAnimations = true
-            withTransaction(instant) {
-                decide(candidate, swipe)
-                drag = .zero
+            withTransaction(instant) { flying = Flying(candidate: candidate, swipe: swipe, offset: drag) }
+            let out = CGSize(width: swipe == .like ? 640 : -640, height: drag.height + 40)
+            withAnimation(.easeIn(duration: 0.24)) {
+                flying?.offset = out
+            } completion: {
+                if flying?.candidate.id == candidate.id { flying = nil }
             }
         }
-        guard !motionReduced else { return decided() }
-        withAnimation(.easeIn(duration: 0.2)) {
-            drag = CGSize(width: swipe == .like ? 600 : -600, height: drag.height)
-        } completion: {
-            decided()
+        withAnimation(.snappy(duration: 0.3)) {
+            drag = .zero
+            decide(candidate, swipe)
         }
     }
 
-    /// Pass, Super Like and Like as three round buttons. The one being dragged towards grows; the others fade.
+    /// Pass, Super Like and Like as three round buttons. The one being dragged towards grows.
     private func buttons(_ top: SwipeCandidate) -> some View {
         let proposed = top.paidItem != nil && answer != nil
         return HStack(spacing: 22) {
             round("Pass", systemImage: "xmark", filled: false, grows: dragged?.swipe == .pass) { fling(top, .pass) }
-                .opacity(dragged?.swipe == .like ? 0.4 : 1)
             round(itemName(top.paidItem), systemImage: "star", filled: false, tint: .yellow, grows: false) {
                 guard proposed else { return }
                 withAnimation(.snappy) { asking.toggle() }
             }
             .overlay { Circle().strokeBorder(.yellow, lineWidth: proposed ? 2 : 0) }
             .shadow(color: .yellow.opacity(proposed ? 0.45 : 0), radius: 9)
-            .opacity(dragged != nil ? 0.4 : 1)
             round("Like", systemImage: "heart", filled: true, grows: dragged?.swipe == .like) { fling(top, .like) }
-                .opacity(dragged?.swipe == .pass ? 0.4 : 1)
         }
     }
 
@@ -351,7 +387,8 @@ struct DeckCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .background(.black.opacity(0.25), in: .rect(cornerRadius: 18))
+        .background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Goodhour suggests \(candidate.suggestion.title): \(candidate.reason)")
     }
@@ -381,7 +418,8 @@ struct DeckCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
-            .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            .background(.black.opacity(0.25), in: .rect(cornerRadius: 20))
+            .background(.ultraThinMaterial, in: .rect(cornerRadius: 20))
         }
         name
         if !facts.isEmpty {
@@ -391,7 +429,7 @@ struct DeckCard: View {
                         .font(.footnote.weight(.medium))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .glassEffect(.regular, in: .capsule)
+                        .background(.ultraThinMaterial, in: .capsule)
                 }
             }
         }
