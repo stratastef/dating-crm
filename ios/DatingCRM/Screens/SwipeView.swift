@@ -3,7 +3,7 @@ import SwiftUI
 /// Swipe copilot: Goodhour's pre-screen calls like, pass or "not sure" for each swipe candidate, and the user
 /// decides every one in the Swipe style they chose (ADR 0004): Goodhour deals (a deck, swiped one card at a time) or
 /// Goodhour sorts (a grid of its picks, checked and sent together). A swipe waits out the toast before it is sent, so
-/// Undo leaves nothing on the dating app. With swiping Off, the tab says how to turn it on.
+/// Undo leaves nothing on the dating app. In the deck, Undo is a pill in the header (with a draining ring), so the card runs to the tab bar; grid batches keep the toast. With swiping Off, the tab says how to turn it on.
 struct SwipeView: View {
     let client: APIClient
 
@@ -32,6 +32,8 @@ struct SwipeView: View {
     @State private var streak = 0
     /// A batch just sent from the sorted grid: its faces fly into the ring while Undo is on offer.
     @State private var sending: [SwipeCandidate]?
+    /// The deck's last swipe, undoable from the header for 5 seconds.
+    @State private var lastSwipe: PendingUndo?
     /// Which send the sending screen belongs to, so only its own timer takes it down.
     @State private var sendingID: UUID?
     /// What the last grid send sent, for the grid's lead while "not sure" ones still wait.
@@ -107,6 +109,14 @@ struct SwipeView: View {
                 Text("\(candidates.count) new").font(.subheadline).foregroundStyle(.secondaryText)
             }
             Spacer()
+            if let lastSwipe {
+                UndoPill(pending: lastSwipe) {
+                    lastSwipe.run()
+                    withAnimation(.snappy) { self.lastSwipe = nil }
+                }
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 10 }
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
             Menu {
                 Button("Find profiles", systemImage: "arrow.clockwise") { findMore() }
                     .disabled(busy)
@@ -191,11 +201,13 @@ struct SwipeView: View {
                     .overlay {
                         if let notice {
                             Text(notice)
-                                .font(.footnote)
+                                .font(.caption)
                                 .lineLimit(2)
-                                .minimumScaleFactor(0.8)
+                                .minimumScaleFactor(0.75)
                                 .padding(.horizontal, 12)
+                                // Exactly the strip's height: a taller notice pushed the card down.
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .fixedSize(horizontal: false, vertical: false)
                                 // Opaque, so the counters under it never read through while it comes or goes.
                                 .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 14))
                                 .transition(.asymmetric(
@@ -216,8 +228,8 @@ struct SwipeView: View {
             }
         }
         .padding(.horizontal, 8)
-        // Room for the Undo toast always, so the buttons never jump under a quick second tap.
-        .padding(.bottom, 64)
+        // Undo lives in the header, so the card runs down to the tab bar.
+        .padding(.bottom, 6)
     }
 
     // MARK: The end of a batch
@@ -403,7 +415,7 @@ struct SwipeView: View {
             streak = first.candidate.suggestion.swipe == first.swipe ? streak + 1 : 0
         }
         let swipes = Held { await self.send(decisions) }
-        toast = Toast(text: Self.toastText(decisions)) {
+        let undo = {
             guard swipes.undo() else { return }  // too late: already on the dating app
             held.subtract(ids)
             for id in ids { decided[id] = nil }
@@ -411,6 +423,26 @@ struct SwipeView: View {
             sending = nil
             restore(decisions.map(\.candidate))
         }
+        // One swipe in the deck: Undo waits in the header, so nothing covers the bottom of the card. A batch from
+        // the grid keeps the toast, with its count.
+        if decisions.count == 1, layout != .sorted {
+            let pending = PendingUndo(label: Self.toastText(decisions), run: undo)
+            withAnimation(.snappy) { lastSwipe = pending }
+            Task {
+                try? await Task.sleep(for: .seconds(5))
+                if lastSwipe?.id == pending.id { withAnimation(.snappy) { lastSwipe = nil } }
+            }
+        } else {
+            toast = Toast(text: Self.toastText(decisions), undo: undo)
+        }
+    }
+
+    /// The deck's last swipe while it can still be taken back.
+    struct PendingUndo: Identifiable {
+        let id = UUID()
+        /// "Liked Theo", for VoiceOver and the button's label.
+        let label: String
+        let run: () -> Void
     }
 
     private func send(_ decisions: [(candidate: SwipeCandidate, swipe: Swipe)]) async {
@@ -495,6 +527,40 @@ struct SwipeView: View {
             ).replacingOccurrences(of: " sent.", with: "")
         }
         return first.swipe == .like ? "Liked \(first.candidate.name)" : "Passed on \(first.candidate.name)"
+    }
+}
+
+/// "Undo" with a ring that drains over the 5 seconds the deck's last swipe can still be taken back, beside the
+/// header's options button: in reach of the thumb's way up, and off the card.
+private struct UndoPill: View {
+    let pending: SwipeView.PendingUndo
+    let undo: () -> Void
+
+    @Environment(\.motionReduced) private var motionReduced
+    @State private var left = 1.0
+
+    var body: some View {
+        Button(action: undo) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.uturn.backward").font(.system(size: 14, weight: .bold))
+                Text("Undo").font(.subheadline.weight(.semibold))
+                Circle()
+                    .trim(from: 0, to: left)
+                    .stroke(Color.primary.opacity(0.6), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .frame(width: 12, height: 12)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 40)
+            .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Undo: \(pending.label)")
+        .id(pending.id)  // a new swipe restarts the ring
+        .onAppear {
+            guard !motionReduced else { return }
+            withAnimation(.linear(duration: 5)) { left = 0 }
+        }
     }
 }
 

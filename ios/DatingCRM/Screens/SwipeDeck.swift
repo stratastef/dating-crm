@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Goodhour deals (the deck, ADR 0004; mockup H1 in project files swipe-designs/hybrids.png): one card at a time,
 /// already stamped with Goodhour's call in its corner (LIKE or PASS, or "? NOT SURE"). Drag right to like, left to
-/// pass, from anywhere on the card. A tap anywhere on the card, or a drag up, opens the full profile. Pass, Super Like
+/// pass, from anywhere on the card. A tap on the card's outer quarter flips photos; a tap in the middle, or a drag
+/// up, opens the full profile. Pass, Super Like
 /// and Like sit as round buttons on the card's bottom edge, with lanes either side saying which way agrees with
 /// Goodhour and which overrules it, and the streak of agreements above them. A proposed Super Like glows the star
 /// and asks once in a bubble.
@@ -299,8 +300,8 @@ struct SwipeDeck: View {
 
 /// One profile as a card: the photo fills it, Goodhour's call stamped in a corner, the name, job, place and distance
 /// on the photo, and Goodhour's reason in a glass panel beside the hour mark. When Goodhour is not sure, its reason
-/// and question sit in the dashed "Goodhour speaking" bubble instead. The first photo only: the full profile has
-/// the rest. Always drawn dark, as it sits on a photo.
+/// and question sit in the dashed "Goodhour speaking" bubble instead. Taps on the outer quarters flip the photos,
+/// with a bar per photo across the top. Always drawn dark, as it sits on a photo.
 struct DeckCard: View {
     let candidate: SwipeCandidate
     /// Opens the full profile from the name. Nil: the name does nothing.
@@ -309,6 +310,11 @@ struct DeckCard: View {
     var dragged: (swipe: Swipe, strength: Double)?
     /// Space kept at the bottom for the deck's buttons, drawn over the card.
     var bottomInset: CGFloat = 0
+
+    @State private var page = 0
+    @State private var width: CGFloat = 0
+
+    private var pages: Int { max(candidate.stills.count, 1) }
 
 
     var body: some View {
@@ -334,17 +340,30 @@ struct DeckCard: View {
             }
         .overlay(alignment: candidate.suggestion == .pass ? .topLeading : .topTrailing) { cornerStamp }
         .overlay(alignment: dragged?.swipe == .like ? .topLeading : .topTrailing) { dragStamp }
+        .overlay(alignment: .top) { dots }
         .clipShape(.rect(cornerRadius: 34))
         .contentShape(.rect(cornerRadius: 34))
-        // A tap anywhere on the card opens the full profile (Stefan, 2026-12-09): photos, prompts and facts are there.
-        .onTapGesture { open?() }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // The outer quarter on each side flips the photos, as on the dating apps; anywhere else opens the full
+        // profile.
+        .onTapGesture { location in
+            if location.x < width * 0.25, page > 0 {
+                page -= 1
+            } else if location.x > width * 0.75, page < pages - 1 {
+                page += 1
+            } else if location.x >= width * 0.25, location.x <= width * 0.75 {
+                open?()
+            }
+        }
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .combine)
         .accessibilityAction(named: "Open profile") { open?() }
+        .accessibilityAction(named: "Next photo") { page = min(page + 1, pages - 1) }
+        .accessibilityAction(named: "Previous photo") { page = max(page - 1, 0) }
     }
 
     @ViewBuilder private var photo: some View {
-        if let url = candidate.stills.first {
+        if let url = candidate.stills.indices.contains(page) ? candidate.stills[page] : candidate.stills.first {
             Color.clear
                 .overlay {
                     FramedPhoto(url: url, window: 1000) { Color(uiColor: .secondarySystemBackground) }
@@ -415,6 +434,22 @@ struct DeckCard: View {
                     .strokeBorder(.speaking, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
             }
             .accessibilityLabel("Goodhour isn't sure: \(candidate.reason) \(candidate.question ?? "")")
+    }
+
+    /// One bar per photo across the top, the current one bright.
+    @ViewBuilder private var dots: some View {
+        if pages > 1 {
+            HStack(spacing: 4) {
+                ForEach(0..<pages, id: \.self) { index in
+                    Capsule()
+                        .fill(.white.opacity(index == page ? 1 : 0.35))
+                        .frame(height: 3)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            .accessibilityHidden(true)
+        }
     }
 
     /// Goodhour's call, stamped in the corner before the user does anything: LIKE (top right), PASS (top left), or
