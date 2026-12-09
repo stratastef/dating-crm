@@ -83,8 +83,8 @@ struct SignInView: View {
                         developerMode = true
                         showsDeveloperSignIn = true
                     }
-                // Scrolls only when the thread does not fit (the largest text sizes, or the keyboard up on a small
-                // phone), so the panel can always be reached; it otherwise sits at the bottom.
+                // Goodhour's messages scroll above the panel only when they do not fit (the largest text sizes, or the
+                // keyboard up on a small phone), and stay scrolled to the newest.
                 GeometryReader { proxy in
                     ScrollView {
                         thread
@@ -95,8 +95,20 @@ struct SignInView: View {
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollIndicators(.hidden)
                     .defaultScrollAnchor(.bottom)
+                    .defaultScrollAnchor(.bottom, for: .sizeChanges)
                     .scrollDismissesKeyboard(.interactively)
                 }
+                // The panel is outside the scroll view, pinned to the bottom: the same 8 pt above the keyboard (or
+                // the home indicator) on every step, whatever the messages above it do.
+                panel
+                    .frame(maxWidth: column)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 12)
+                    .padding(.bottom, 8)
+                    .opacity(panelShown ? 1 : 0)
+                    .offset(y: panelShown || motionReduced ? 0 : 24)
+                    .allowsHitTesting(panelShown)
+                    .animation(.spring(duration: 0.45, bounce: 0.15), value: panelShown)
             }
             .padding(.horizontal, 10)
         }
@@ -135,14 +147,7 @@ struct SignInView: View {
             if codeSent {
                 message("Sent. It's 6 digits.", .codeSent, after: nil)
             }
-            panel
-                .padding(.top, 8)
-                .opacity(panelShown ? 1 : 0)
-                .offset(y: panelShown || motionReduced ? 0 : 24)
-                .allowsHitTesting(panelShown)
-                .animation(.spring(duration: 0.45, bounce: 0.15), value: panelShown)
         }
-        .padding(.bottom, 4)
         .animation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.15), value: codeSent)
         .animation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.15), value: asksInvite)
     }
