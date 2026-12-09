@@ -52,7 +52,9 @@ def test_a_reached_ai_budget_says_when_the_new_month_resets_it(client, monkeypat
     monkeypatch.setattr("app.status.now", lambda: datetime(2026, 12, 15, 9, 30, tzinfo=UTC))
     client.put("/budget", json={"cap_usd": 0})  # nothing spent is already at a cap of 0
 
-    assert client.get("/status").json() == [{"kind": "budget_reached", "app": None, "resets_at": "2027-01-01T00:00:00Z"}]
+    assert client.get("/status").json() == [
+        {"kind": "budget_reached", "app": None, "resets_at": "2027-01-01T00:00:00Z"}
+    ]
 
     client.put("/budget", json={"cap_usd": 30})
     assert client.get("/status").json() == []
@@ -66,6 +68,14 @@ def test_a_connector_alert_names_its_app_until_the_user_answers_it(client, app, 
 
     client.put("/connectors/tinder/copilot-only")
     assert client.get("/status").json() == []
+
+
+def test_a_copilot_only_app_leaves_the_strip_though_its_pause_stays(client, app, tinder_refuses):
+    break_tinder(client, app)  # pauses Tinder and stores an alert
+    client.put("/connectors/tinder/copilot-only")
+
+    assert client.get("/status").json() == []
+    assert "tinder" in client.get("/autopilot/pause").json()["apps"]
 
 
 def test_messages_come_as_all_apps_pause_then_app_pauses_then_budget_then_connector_alerts(client, app, tinder_refuses):

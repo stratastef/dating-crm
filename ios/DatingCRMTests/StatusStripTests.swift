@@ -41,6 +41,21 @@ struct StatusStripTests {
         #expect(!StatusStrip.fails(from: budget, to: nil))
     }
 
+    // The close button hides a message until the server's first message changes.
+
+    @Test func aClosedMessageStaysHiddenUntilTheFirstMessageChanges() {
+        let tinder = StatusMessage(kind: .paused, app: "tinder", resetsAt: nil)
+        let hinge = StatusMessage(kind: .paused, app: "hinge", resetsAt: nil)
+        let closed = StatusStrip.key(tinder)
+
+        #expect(StatusStrip.shown(tinder, dismissed: "") == tinder)
+        #expect(StatusStrip.shown(tinder, dismissed: closed) == nil)
+        #expect(StatusStrip.shown(hinge, dismissed: closed) == hinge)
+        #expect(StatusStrip.dismissed(closed, first: tinder) == closed)
+        #expect(StatusStrip.dismissed(closed, first: hinge) == "")
+        #expect(StatusStrip.dismissed(closed, first: nil) == "")
+    }
+
     @Test func nothingStoppingAutopilotIsAnEmptyStrip() async throws {
         server.respond("[]")
 

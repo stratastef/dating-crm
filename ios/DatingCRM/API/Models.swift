@@ -697,6 +697,24 @@ struct Preferences: Codable, Equatable {
 struct Voice: Decodable, Equatable {
     var questions: [String]
     var answers: [String: String]
+    /// Tap answers per question, keyed by the question's text. nil from a server older than them.
+    var choices: [String: VoiceChoices]?
+}
+
+/// The tap answers to one voice question. An answer is the picked options joined by ", ", or the user's own words.
+struct VoiceChoices: Decodable, Equatable {
+    var options: [String]
+    /// Pick any; otherwise pick one.
+    var multi: Bool
+}
+
+/// Claude's guess at one voice answer, read from the user's imported past chats. Nothing is stored until the user
+/// keeps it.
+struct VoiceGuess: Decodable, Equatable {
+    var question: String
+    var answer: String
+    /// One of the user's own messages that shows it, verbatim. Empty when there is none to show.
+    var quote: String
 }
 
 /// One of the user's own photos on the server.
