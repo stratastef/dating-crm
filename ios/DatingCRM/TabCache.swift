@@ -28,6 +28,18 @@ import UIKit
         if pipeline == nil, let groups = try? await client.pipeline(), pipeline == nil { pipeline = groups }
         if swipe == nil, let tab = try? await SwipeTab.load(client), swipe == nil { swipe = tab }
         if you == nil, let data = await YouTab.load(client, previous: nil), you == nil { you = data }
+        await warmPhotos()
+    }
+
+    /// The photos the tabs open with, after every tab's data: Review's faces and the first Swipe profiles framed
+    /// (`FramedPhoto`), then the Pipeline's and Swipe's avatars.
+    private func warmPhotos() async {
+        Task.detached(priority: .background) { PhotoCache.prune() }
+        let candidates = swipe?.candidates ?? []
+        let faces = review.items.compactMap { $0.card?.leadPhotoUrl ?? $0.paidItem?.photoUrl }
+        await FramedPhotoLoader.warm(faces + candidates.prefix(3).flatMap { $0.stills.prefix(3) })
+        let cards = (pipeline ?? []).flatMap(\.cards).prefix(60)
+        await PhotoCache.warm(cards.compactMap(\.leadPhotoUrl) + candidates.compactMap(\.stills.first))
     }
 }
 

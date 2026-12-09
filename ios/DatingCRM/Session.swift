@@ -97,6 +97,7 @@ enum SignInError: LocalizedError {
         } catch let error as APIError where error.status == 401 {}
         storeToken(nil)
         defaults.removeObject(forKey: serverURLKey)
+        PhotoCache.clear()
         client = nil
     }
 

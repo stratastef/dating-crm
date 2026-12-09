@@ -16,6 +16,8 @@ The signed-in app is `MainTabView` (`ios/DatingCRM/Screens/MainTabView.swift`): 
 
 `TabCache` (`ios/DatingCRM/TabCache.swift`), owned by `MainTabView`, holds what Review (`ReviewQueue`), Pipeline, Swipe (`SwipeTab`) and You (`YouTab`) show. Once the splash has gone, `prefetch()` loads each one after another in the background, once per launch, so a tab's first visit shows its content instead of a skeleton. The skeleton is left for a tab opened before its prefetch came back.
 
+Photos: `PhotoCache` (`Components/PhotoCache.swift`) keeps match photos by URL, decoded in memory for the launch and as files in Caches across launches (pruned after 30 days unused, emptied at sign-out). `CachedAsyncImage` (`Avatar`, the full profile's photos) and `FramedPhoto` read it on their first frame, so a photo seen before shows with no flash. Today waits for its faces under the splash; the prefetch then warms Review's faces and the first Swipe profiles (framed, faces found) and the Pipeline's and Swipe's avatars. Use `CachedAsyncImage` rather than `AsyncImage` for any new photo.
+
 ## Look (ADR 0009, `docs/design/mockups/a3-combined.html`)
 
 `MainTabView` sets three things for every screen: `.tint(.primary)`, so buttons, links and the selected tab are black or white; `.listStyle(.plain)`; and `motionReduced` (below).
@@ -38,7 +40,7 @@ The shared components are in `ios/DatingCRM/Components/`, one file each:
 | `SwipeLayoutSection(client:)` | `SwipeLayoutSection.swift` | The Swipe layout choice as one list section that loads and saves itself. Under You and in the setup step. |
 | `SettingsLabel(title:symbol:value:attention:)`, `SettingsIcon(symbol:)`, `AppDot(state:)` | `SettingsRow.swift` | A settings row's label as iOS Settings draws it: an SF Symbol on a 30 pt rounded square, the title, then the current value in grey, or an accent dot when it waits on the user. Use it as a `NavigationLink` or `Toggle` label in an inset grouped list. `AppDot` is a dating app's state: green while connected, the accent when broken. You, Autopilot and Connected apps use them. |
 | `RelativeTime.since/day/due/around`, `TimeAgoText` | `RelativeTime.swift` | "10m", "4d", "Today", "Sat", "2 days late"; the year only when it is not this year. `around` is a send time: "around 20:15", "tomorrow around 07:05". |
-| `Avatar(name:photo:size:)` | `Avatar.swift` | The photo at 48 pt (`size` for smaller, such as 32 pt in a navigation bar), a shimmering skeleton circle while it loads, or the monogram in New York on the soft accent (no photo, or it failed). Puts the row's separator 14 pt past itself. |
+| `Avatar(name:photo:size:)` | `Avatar.swift` | The photo (from `PhotoCache`) at 48 pt (`size` for smaller, such as 32 pt in a navigation bar), a shimmering skeleton circle while it loads, or the monogram in New York on the soft accent (no photo, or it failed). Puts the row's separator 14 pt past itself. |
 | `Inset { … }` | `Inset.swift` | A solid surface inside a glass plate or the composer, where grey text and the AI marker stay at 4.5:1. |
 | `DraftComposer(client:card:toast:needsVoice:reload:sent:)` | `DraftComposer.swift` | The card's draft docked at the bottom of its chat (see "Cards and messages", On the phone). |
 | `SuggestedSendTime(draft:)` | `SuggestedSendTime.swift` | "Best sent around 20:15 · reason" for the user's draft while its send time is ahead; in the draft's `Inset`. Review and the composer. |

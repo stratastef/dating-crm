@@ -87,6 +87,8 @@ struct TodayView: View {
             .refreshable { await load() }
             .task {
                 await load()
+                // Under the splash, so Today's faces are there when it goes: from disk after the first launch.
+                await PhotoCache.warm(photos)
                 todayLoaded()
             }
             // Once per launch, when the splash has gone and Today has its data; never on a tab switch or a resume.
@@ -96,6 +98,13 @@ struct TodayView: View {
                 if let old, let new { new > old } else { false }
             }
         }
+    }
+
+    /// Every face Today shows: the Review button's and each item's.
+    private var photos: [URL] {
+        guard let today else { return [] }
+        let items = today.overdue + today.today + today.comingUp
+        return today.review.faces.compactMap(\.photoUrl) + items.compactMap(\.card.leadPhotoUrl)
     }
 
     /// The count as Today shows it: 0 until it rolls up in this launch, then each step, then the live count.

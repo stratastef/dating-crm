@@ -10,7 +10,7 @@ struct Avatar: View {
 
     var body: some View {
         // While the photo loads, a shimmering skeleton; with no photo or if it fails, the monogram.
-        AsyncImage(url: photo) { phase in
+        CachedAsyncImage(url: photo) { phase in
             if let image = phase.image {
                 image.resizable().scaledToFill().blurredFace()
             } else if photo != nil, phase.error == nil {
