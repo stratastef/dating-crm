@@ -303,7 +303,9 @@ private struct SetupPageView: View {
             return [count == total ? "Answered them all" : "Answered \(count) of \(total)"]
         case .autonomy:
             return [AutonomySections.jobs.map { job in
-                "\(job.title): \((model.autonomy[job.key] ?? .off).title)"
+                let level = model.autonomy[job.key] ?? .off
+                // The segment's own word, so the text matches what was tapped.
+                return "\(job.title): \(level == .fullAutopilot ? "Full" : level.title)"
             }.joined(separator: "\n")]
         case .swipeLayout:
             return [model.shownLayout.title]

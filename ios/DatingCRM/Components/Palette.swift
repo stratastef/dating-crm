@@ -55,7 +55,8 @@ struct PrimaryCapsuleStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
-            .foregroundStyle(filled ? Color(uiColor: .systemBackground) : Color.primary)
+            // Unfilled, the title is grey, so it never reads as the same button as a secondary capsule beside it.
+            .foregroundStyle(filled ? Color(uiColor: .systemBackground) : Color.secondaryText)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background {
