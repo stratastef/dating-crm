@@ -275,3 +275,70 @@ def test_every_card_response_carries_its_pipeline_group_and_reason(client):
     card = client.get(f"/cards/{card_id}").json()
 
     assert (card["pipeline_group"], card["reason"], card["autopilot_activity"]) == ("waiting_for_you", "opener_due", None)
+
+
+# Snoozed: off Waiting for you until its time.
+
+
+def ahead(**delta) -> str:
+    return (datetime.now(UTC) + timedelta(**delta)).isoformat()
+
+
+def test_a_snoozed_card_leaves_waiting_for_you_until_its_time(client):
+    card_id = new_card(client, "Ada")
+    message(client, card_id, "them")
+    assert placed(client, "Ada")["reason"] == "your_turn"
+
+    response = client.patch(f"/cards/{card_id}", json={"snoozed_until": ahead(days=3)})
+
+    assert response.status_code == 200
+    assert response.json()["snoozed_until"] is not None
+    card = placed(client, "Ada")
+    assert (card["pipeline_group"], card["reason"]) == ("snoozed", None)
+    assert list(pipeline(client)) == ["snoozed"]
+
+
+def test_a_snooze_that_has_passed_means_nothing(client):
+    card_id = new_card(client, "Ada")
+    message(client, card_id, "them")
+    client.patch(f"/cards/{card_id}", json={"snoozed_until": ago(minutes=1)})
+
+    assert placed(client, "Ada")["pipeline_group"] == "waiting_for_you"
+
+
+def test_null_wakes_a_snoozed_card(client):
+    card_id = new_card(client, "Ada", stage="number_swapped")
+    client.patch(f"/cards/{card_id}", json={"snoozed_until": ahead(days=3)})
+
+    response = client.patch(f"/cards/{card_id}", json={"snoozed_until": None})
+
+    assert response.json()["snoozed_until"] is None
+    assert placed(client, "Ada")["pipeline_group"] == "texting_off_app"
+
+
+def test_a_message_from_the_match_wakes_a_snoozed_card(client):
+    card_id = new_card(client, "Ada")
+    client.patch(f"/cards/{card_id}", json={"snoozed_until": ahead(days=3)})
+
+    message(client, card_id, "them")
+
+    card = placed(client, "Ada")
+    assert (card["pipeline_group"], card["reason"], card["snoozed_until"]) == ("waiting_for_you", "your_turn", None)
+
+
+def test_a_pending_handover_is_not_snoozed(client, jev):
+    card_id = new_card(client, "Ada")
+    client.patch(f"/cards/{card_id}", json={"snoozed_until": ahead(days=3)})
+    jev.yes["logistics"] = ["saturday"]
+    # The message wakes the card anyway; snooze again after it, as a user who swipes it away would.
+    message(client, card_id, "them", body="Saturday at 8?")
+    client.patch(f"/cards/{card_id}", json={"snoozed_until": ahead(days=3)})
+
+    assert placed(client, "Ada")["reason"] == "handover"
+
+
+def test_an_archived_card_stays_archived_when_snoozed(client):
+    card_id = new_card(client, "Ada", stage="archived")
+    client.patch(f"/cards/{card_id}", json={"snoozed_until": ahead(days=3)})
+
+    assert placed(client, "Ada")["pipeline_group"] == "archived"

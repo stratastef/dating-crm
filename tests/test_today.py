@@ -160,3 +160,18 @@ def test_the_time_zone_the_app_sends_is_stored_and_used_for_the_next_request(cli
     assert client.get("/settings").json()["time_zone"] == "America/New_York"
     assert groups(client)["today"] == [("next_action", due)]  # still Wednesday evening there
     assert client.patch("/settings", json={"time_zone": "Mars/Olympus_Mons"}).status_code == 422
+
+
+def test_a_snoozed_card_keeps_its_date_on_today_and_nothing_else_until_it_wakes(app, client, clock):
+    connect(client, app)
+    priya = booked(app, client, "Priya", datetime(2026, 11, 26, 19, tzinfo=UTC))
+    zoe = card(client, "Zoe", stage="dated")
+    ada = card(client, next_action="Send the museum link", due_date="2026-11-25")
+    for card_id in (priya, zoe, ada):
+        until = (BEFORE_MIDNIGHT + timedelta(days=3)).isoformat()
+        assert client.patch(f"/cards/{card_id}", json={"snoozed_until": until}).status_code == 200
+
+    assert groups(client) == {"overdue": [], "today": [], "coming_up": [("date", priya)]}
+
+    clock.at = BEFORE_MIDNIGHT + timedelta(days=3, minutes=1)
+    assert ("rate_date", zoe) in groups(client)["today"]

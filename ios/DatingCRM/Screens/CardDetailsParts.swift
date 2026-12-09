@@ -146,11 +146,22 @@ struct CardActions<Content: View>: View {
 }
 
 /// The five ratings in a row, as tiles: the number over its word. Picks a rating; a tap on the picked one keeps it.
+/// `compact` is the Pipeline's and Today's row: numbers only, lower, so the row stays a row.
 struct RatingRow: View {
     @Binding var rating: Int?
+    var compact = false
     @State private var taps = 0
 
     private static let words = [1: "Bad", 2: "Meh", 3: "Fine", 4: "Good", 5: "Great"]
+
+    /// What each rating means, so a rating means the same thing each time. VoiceOver reads it with the number.
+    static let anchors = [
+        1: "Bad: I won't see them again",
+        2: "Meh: probably not again",
+        3: "Fine: not sure about another",
+        4: "Good: I'd like another date",
+        5: "Great: I want another date soon",
+    ]
 
     var body: some View {
         HStack(spacing: 6) {
@@ -161,16 +172,21 @@ struct RatingRow: View {
                     taps += 1
                 } label: {
                     VStack(spacing: 1) {
-                        Text("\(value)").font(.headline).monospacedDigit()
-                        Text(Self.words[value] ?? "").font(.caption2.weight(.semibold))
-                            .foregroundStyle(picked ? Color(uiColor: .systemBackground).opacity(0.7) : .secondaryText)
+                        Text("\(value)").font(compact ? .subheadline.bold() : .headline).monospacedDigit()
+                        if !compact {
+                            Text(Self.words[value] ?? "").font(.caption2.weight(.semibold))
+                                .foregroundStyle(picked ? Color(uiColor: .systemBackground).opacity(0.7) : .secondaryText)
+                        }
                     }
                     .foregroundStyle(picked ? Color(uiColor: .systemBackground) : Color.primary)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(picked ? Color.primary : Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 12))
+                    .frame(maxWidth: .infinity, minHeight: compact ? 36 : 50)
+                    .background(
+                        picked ? Color.primary : Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: compact ? 9 : 12)
+                    )
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(value), \(RatingPicker.anchors[value] ?? "")")
+                .accessibilityLabel("\(value), \(Self.anchors[value] ?? "")")
                 .accessibilityAddTraits(picked ? .isSelected : [])
             }
         }
