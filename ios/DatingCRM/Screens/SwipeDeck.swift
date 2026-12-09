@@ -56,6 +56,8 @@ struct SwipeDeck: View {
                 }
             }
             .tourSpotlight(.swipe)
+            // Above the lanes and buttons, so a card flying off passes over them.
+            .zIndex(1)
             // At the card's top, so the name, details and Goodhour's read stay readable under it.
             .overlay(alignment: .top) {
                 if asking, let top = cards.first, let item = top.paidItem, answer != nil {
