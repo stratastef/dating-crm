@@ -248,7 +248,7 @@ private struct SetupPageView: View {
                 ? "Thanks. I'll learn most from the chats that led somewhere."
                 : "Now, how much should I do without asking?"
         case .swipeLayout:
-            "Two ways to go through profiles. Pick the one that feels easier."
+            "I sort every profile first. Do you want to swipe through my calls, or check them all at once?"
         case .datingApps:
             "Connect your dating app so I can sync your matches and send from here."
         case .calendar:
