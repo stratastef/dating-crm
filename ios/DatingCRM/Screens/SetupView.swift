@@ -3,9 +3,10 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Setup (ADR 0001, docs/modules/setup.md): one page per question, sliding under a fixed hour ring that draws as the
-/// user goes. Each page opens with a short line from Goodhour that types out, then the question; the answers and
-/// Continue share one glass panel at the bottom. Every choice saves at once, so Skip, Back and Finish later lose
+/// Setup (ADR 0001, docs/modules/setup.md): one page per question under a fixed hour ring that draws as the user
+/// goes, read like a text thread. Each page opens with Goodhour's message (typing dots, then the whole line), then the
+/// question; the answers and Continue share one glass panel at the bottom. Continue sends the answer as a text, and
+/// the thread moves up to the next page. Every choice saves at once, so Skip, Back and Finish later lose
 /// nothing. Right after a new account's first sign-in every page shows; Today's Finish setup opens only what is left,
 /// or the one step tapped.
 struct SetupView: View {
@@ -79,12 +80,18 @@ struct SetupView: View {
         .task { await load() }
     }
 
+    /// Forward, the page moves up and away as a text thread scrolls, and the next comes up from below; Back reverses it.
+    /// The old page fades out fast and moves only a little, so it is gone before it reaches the ring or meets the new
+    /// page's text.
     private var slide: AnyTransition {
         motionReduced
-            ? .opacity
+            // The old page goes at once and the new one fades in, so the two never show in the same place.
+            ? .asymmetric(insertion: .opacity, removal: .identity)
             : .asymmetric(
-                insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
-                removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity))
+                insertion: .offset(y: forward ? 60 : -60)
+                    .combined(with: .opacity.animation(.easeIn(duration: 0.25).delay(0.12))),
+                removal: .offset(y: forward ? -40 : 40)
+                    .combined(with: .opacity.animation(.easeOut(duration: 0.12))))
     }
 
     private func topBar(_ page: SetupPage) -> some View {
@@ -183,8 +190,8 @@ struct SetupView: View {
     }
 }
 
-/// One page below the ring: Goodhour's line and the question, typing out, then the glass panel with the answers,
-/// Continue and Finish later.
+/// One page below the ring: Goodhour's message and the question, then the glass panel with the answers, Continue and
+/// Finish later. Continue with an answer turns it into a sent text before the next page comes.
 private struct SetupPageView: View {
     @Bindable var model: SetupModel
     let page: SetupPage
@@ -194,11 +201,30 @@ private struct SetupPageView: View {
     let finishLater: () -> Void
 
     @State private var lineTyped = false
+    /// The answer, sent as texts, while the page waits to move on. The panel hides meanwhile.
+    @State private var sent: [String]?
     @Environment(\.motionReduced) private var motionReduced
     /// True while the splash or the welcome covers the app: Goodhour's first line waits for it to go.
     @Environment(\.tourHeld) private var held
 
     var body: some View {
+        // Scrolls only when the page does not fit (the largest text sizes), so Continue can always be reached; it
+        // otherwise sits at the bottom as before.
+        GeometryReader { proxy in
+            ScrollView {
+                thread
+                    .frame(minHeight: proxy.size.height, alignment: .bottom)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    private var panelShown: Bool { sent == nil && (lineTyped || motionReduced) }
+
+    private var thread: some View {
         VStack(alignment: .leading, spacing: 14) {
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 6) {
@@ -210,13 +236,7 @@ private struct SetupPageView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
-                TypedText(text: line, start: !held) { lineTyped = true }
-                    .font(.callout)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 10)
-                    .background(Color(uiColor: .secondarySystemFill), in: UnevenRoundedRectangle(
-                        topLeadingRadius: 6, bottomLeadingRadius: 19, bottomTrailingRadius: 19, topTrailingRadius: 19))
-                    .frame(maxWidth: 300, alignment: .leading)
+                GoodhourMessage(text: line, start: !held) { lineTyped = true }
             }
             if let question {
                 TypedText(text: question, start: lineTyped)
@@ -225,11 +245,96 @@ private struct SetupPageView: View {
                     .padding(.horizontal, 2)
             }
             panel
-                .opacity(lineTyped || motionReduced ? 1 : 0)
-                .offset(y: lineTyped || motionReduced ? 0 : 24)
+                .opacity(panelShown ? 1 : 0)
+                .offset(y: panelShown || motionReduced ? 0 : 24)
                 .animation(.spring(duration: 0.45, bounce: 0.15), value: lineTyped)
+                // Gone fast on Continue, before the sent texts fade in over its place.
+                .animation(.easeOut(duration: 0.1), value: sent == nil)
+                .allowsHitTesting(sent == nil)
+                // The sent texts take the panel's place, over it, so nothing above moves when they come.
+                .overlay(alignment: .topTrailing) {
+                    if let sent {
+                        VStack(alignment: .trailing, spacing: 3) {
+                            ForEach(sent, id: \.self) { SentMessage(text: $0) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .transition(motionReduced
+                            ? .opacity.animation(.easeIn(duration: 0.2).delay(0.1))
+                            : .offset(y: 40).combined(with: .scale(scale: 0.85, anchor: .bottomTrailing))
+                                .combined(with: .opacity.animation(.easeIn(duration: 0.2).delay(0.1))))
+                    }
+                }
         }
         .padding(.bottom, 4)
+        // The panel growing or shrinking (a past chat confirmed) moves the thread above it with the same spring, not
+        // in one frame.
+        .animation(.snappy, value: model.pastChats)
+    }
+
+    /// Whether the page has an answer, which fills Continue. Autonomy always has one: the levels shown are kept.
+    private var answered: Bool {
+        switch page {
+        case .preferences:
+            model.lookingFor != nil || !model.ownWords.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .pastChats: model.confirmedCount > 0
+        case .voice: !model.answered.isEmpty
+        case .autonomy: true
+        case .swipeLayout: model.swipeLayout != nil
+        case .datingApps: model.apps.contains { $0.state == .connected || $0.state == .copilotOnly }
+        case .calendar: model.calendarConnected
+        case .done: true
+        }
+    }
+
+    /// The answer in the user's words, as the texts Continue sends. Empty without an answer: Continue just moves on.
+    private var reply: [String] {
+        guard answered else { return [] }
+        switch page {
+        case .preferences:
+            let chosen = SetupModel.lookingFor.first { $0.wish == model.lookingFor }?.title
+            let own = model.ownWords.trimmingCharacters(in: .whitespacesAndNewlines)
+            return [chosen, own.isEmpty ? nil : own].compactMap(\.self)
+        case .pastChats:
+            let count = model.confirmedCount
+            return [count == 1 ? "Here's one of my chats" : "Here are \(count) of my chats"]
+        case .voice:
+            let count = model.answered.count
+            let total = model.voice?.questions.count ?? count
+            return [count == total ? "Answered them all" : "Answered \(count) of \(total)"]
+        case .autonomy:
+            return [AutonomySections.jobs.map { job in
+                let level = model.autonomy[job.key] ?? .off
+                // The segment's own word, so the text matches what was tapped.
+                return "\(job.title): \(level == .fullAutopilot ? "Full" : level.title)"
+            }.joined(separator: "\n")]
+        case .swipeLayout:
+            return [model.shownLayout.title]
+        case .datingApps:
+            let names = model.apps.filter { $0.state == .connected || $0.state == .copilotOnly }.map(\.app.capitalized)
+            return ["Connected \(names.formatted(.list(type: .and)))"]
+        case .calendar:
+            return ["Connected my calendar"]
+        case .done:
+            return []
+        }
+    }
+
+    /// Continue: with an answer, it becomes a sent text in the panel's place, then the page moves on.
+    private func proceed() {
+        guard sent == nil else { return }
+        SetupHaptics.proceed()
+        if page == .done { HourRing.play() }
+        let reply = reply
+        guard !reply.isEmpty else {
+            next()
+            return
+        }
+        // With motion reduced the text still shows, faded in, so the thread reads the same.
+        withAnimation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { sent = reply }
+        Task {
+            try? await Task.sleep(for: .milliseconds(motionReduced ? 700 : 800))
+            next()
+        }
     }
 
     /// Goodhour's line, in its voice: short, warm, exact.
@@ -279,12 +384,8 @@ private struct SetupPageView: View {
                     .font(.footnote)
                     .padding(.top, 8)
             }
-            Button(page == .done ? "Go to Today" : "Continue") {
-                SetupHaptics.proceed()
-                if page == .done { HourRing.play() }
-                next()
-            }
-            .buttonStyle(.primaryCapsule)
+            Button(page == .done ? "Go to Today" : "Continue", action: proceed)
+                .buttonStyle(PrimaryCapsuleStyle(filled: answered))
             .padding(.top, 12)
             if page != .done {
                 Button("Finish later", action: finishLater)
@@ -306,7 +407,7 @@ private struct SetupPageView: View {
         case .autonomy: AutonomyStep(model: model)
         case .swipeLayout:
             ForEach(SwipeLayout.allCases) { layout in
-                ChoiceRow(title: layout.title, detail: layout.summary, selected: model.shownLayout == layout) {
+                ChoiceRow(title: layout.title, detail: layout.summary, selected: model.swipeLayout == layout) {
                     Task { await model.chooseLayout(layout) }
                 }
                 if layout != SwipeLayout.allCases.last { Divider() }
@@ -384,11 +485,14 @@ private struct AutonomyStep: View {
                         title: { $0 == .fullAutopilot ? "Full" : $0.title },
                         selection: Binding(get: { level }, set: { model.chooseAutonomy($0, job: job.key) }),
                         label: job.title)
-                    Text(level.summary)
-                        .font(.footnote)
-                        .foregroundStyle(.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .contentTransition(.opacity)
+                    // As tall as the longest summary, so changing a level never moves the page.
+                    ZStack(alignment: .topLeading) {
+                        ForEach(AutonomyLevel.allCases) { Text($0.summary).hidden() }
+                        Text(level.summary).contentTransition(.opacity)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 10)
             }
@@ -517,7 +621,7 @@ private struct OutcomeCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondaryText)
             }
-            if let evidence = chat.outcomeEvidence {
+            if let evidence = chat.outcomeEvidence, !evidence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("\u{201C}\(evidence)\u{201D}")
                     .font(.system(.subheadline, design: .serif))
                     .lineLimit(2)
