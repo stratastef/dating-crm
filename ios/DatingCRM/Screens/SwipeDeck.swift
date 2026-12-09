@@ -2,10 +2,10 @@ import SwiftUI
 
 /// Goodhour deals (the deck, ADR 0004; mockup H1 in project files swipe-designs/hybrids.png): one card at a time,
 /// already stamped with Goodhour's call in its corner (LIKE or PASS, or "? NOT SURE"). Drag right to like, left to
-/// pass; under the card the lanes say which way agrees with Goodhour and which overrules it, with the streak of
-/// agreements between them. Drag up, or tap the name, for the full profile. Tapping the photo's right or left half
-/// pages through the photos, each later page with one prompt and the facts. Pass, Super Like and Like are also
-/// round buttons; a proposed Super Like glows the star and asks once in a bubble.
+/// pass, from anywhere on the card. A tap anywhere on the card, or a drag up, opens the full profile. Pass, Super Like
+/// and Like sit as round buttons on the card's bottom edge, with lanes either side saying which way agrees with
+/// Goodhour and which overrules it, and the streak of agreements above them. A proposed Super Like glows the star
+/// and asks once in a bubble.
 struct SwipeDeck: View {
     /// The top card first, then the one dealt under it.
     let cards: [SwipeCandidate]
@@ -43,13 +43,14 @@ struct SwipeDeck: View {
                     let resting = flown == nil && !top
                     DeckCard(
                         candidate: candidate, open: top ? opener(candidate) : nil,
-                        dragged: stamp(flown: flown, top: top))
+                        dragged: stamp(flown: flown, top: top), bottomInset: 64)
                         // The next card rises as the top one is dragged away, so it is in place when it lands.
                         .scaleEffect(resting ? 0.95 + 0.05 * rise : 1)
                         .opacity(resting ? 0.55 + 0.45 * rise : 1)
                         .offset(offset(flown: flown, top: top))
                         .rotationEffect(.degrees(rotation(flown: flown, top: top)), anchor: .bottom)
-                        .gesture(dragGesture(candidate), including: top ? .all : .subviews)
+                        // High priority, so a drag that starts on the name, the read or a stamp still moves the card.
+                        .highPriorityGesture(dragGesture(candidate), including: top ? .all : .subviews)
                         .allowsHitTesting(top)
                         .zIndex(flown != nil ? 2 : top ? 1 : 0)
                         .accessibilityHidden(!top)
@@ -60,18 +61,29 @@ struct SwipeDeck: View {
                 }
             }
             .tourSpotlight(.swipe)
-            // The streak straddles the card's bottom edge, out of the way of the name and the read.
+            // The buttons and lanes sit on the card's bottom edge, so the card takes the whole height. The streak sits
+            // just above them.
             .overlay(alignment: .bottom) {
-                if let streak, streak >= 3 {
-                    Text("🔥 \(streak) in a row")
-                        .font(.footnote.weight(.bold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(.ultraThinMaterial, in: .capsule)
-                        .background(Color.speaking.opacity(0.3), in: .capsule)
-                        .offset(y: 4)
-                        .transition(.scale.combined(with: .opacity))
-                        .accessibilityHidden(true)
+                if let top = cards.first {
+                    VStack(spacing: 8) {
+                        if let streak, streak >= 3 {
+                            Text("🔥 \(streak) in a row")
+                                .font(.footnote.weight(.bold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(.ultraThinMaterial, in: .capsule)
+                                .background(Color.speaking.opacity(0.3), in: .capsule)
+                                .transition(.scale.combined(with: .opacity))
+                                .accessibilityHidden(true)
+                        }
+                        ZStack {
+                            lanes(top)
+                            buttons(top)
+                        }
+                        .padding(.horizontal, 8)
+                    }
+                    .padding(.bottom, 12)
+                    .environment(\.colorScheme, .dark)
                 }
             }
             .animation(.snappy, value: streak)
@@ -84,13 +96,6 @@ struct SwipeDeck: View {
                         .padding(10)
                         .padding(.top, 14)
                         .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
-                }
-            }
-            if let top = cards.first {
-                // The lanes sit either side of the buttons, one row, so the card gets the height.
-                ZStack {
-                    lanes(top)
-                    buttons(top)
                 }
             }
         }
@@ -161,7 +166,7 @@ struct SwipeDeck: View {
                 Text("\(Text(words.right).bold()) →")
             }
             .font(.footnote)
-            .foregroundStyle(.secondaryText)
+            .foregroundStyle(.white.opacity(0.75))
         }
         .padding(.horizontal, 6)
         // The words swap with the card in one frame: a crossfade drew both sides on top of each other.
@@ -294,21 +299,17 @@ struct SwipeDeck: View {
 
 /// One profile as a card: the photo fills it, Goodhour's call stamped in a corner, the name, job, place and distance
 /// on the photo, and Goodhour's reason in a glass panel beside the hour mark. When Goodhour is not sure, its reason
-/// and question sit in the dashed "Goodhour speaking" bubble instead. Later photo pages show one prompt each and the
-/// facts. Always drawn dark, as it sits on a photo.
+/// and question sit in the dashed "Goodhour speaking" bubble instead. The first photo only: the full profile has
+/// the rest. Always drawn dark, as it sits on a photo.
 struct DeckCard: View {
     let candidate: SwipeCandidate
     /// Opens the full profile from the name. Nil: the name does nothing.
     var open: (() -> Void)?
     /// While the card is dragged: the big LIKE or NOPE stamp.
     var dragged: (swipe: Swipe, strength: Double)?
+    /// Space kept at the bottom for the deck's buttons, drawn over the card.
+    var bottomInset: CGFloat = 0
 
-    @State private var page = 0
-    @State private var width: CGFloat = 0
-
-    private var pages: Int { max(candidate.stills.count, 1) }
-    private var prompts: [MatchProfile.Prompt] { candidate.profile?.prompts ?? [] }
-    private var facts: [String] { candidate.profile?.facts ?? [] }
 
     var body: some View {
         // The photo sets the card's size from what the deck offers, so long fact chips wrap instead of widening it.
@@ -317,37 +318,33 @@ struct DeckCard: View {
             .background(.black)
             .overlay {
                 LinearGradient(
-                    stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.35), location: 0.6),
-                            .init(color: .black.opacity(0.88), location: 1)],
+                    stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.35), location: 0.55),
+                            .init(color: .black.opacity(0.92), location: 1)],
                     startPoint: .top, endPoint: .bottom)
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 10) {
-                    if page > 0 { laterPage } else { firstPage }
+                    firstPage
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
+                // Room for the buttons that sit on the card's bottom edge.
+                .padding(.bottom, bottomInset)
             }
         .overlay(alignment: candidate.suggestion == .pass ? .topLeading : .topTrailing) { cornerStamp }
         .overlay(alignment: dragged?.swipe == .like ? .topLeading : .topTrailing) { dragStamp }
-        .overlay(alignment: .top) { dots }
         .clipShape(.rect(cornerRadius: 34))
         .contentShape(.rect(cornerRadius: 34))
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onTapGesture { location in
-            // Right half: the next photo; left half: the one before.
-            let next = location.x > width / 2 ? page + 1 : page - 1
-            if (0..<pages).contains(next) { page = next }
-        }
+        // A tap anywhere on the card opens the full profile (Stefan, 2026-12-09): photos, prompts and facts are there.
+        .onTapGesture { open?() }
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "Next photo") { page = min(page + 1, pages - 1) }
         .accessibilityAction(named: "Open profile") { open?() }
     }
 
     @ViewBuilder private var photo: some View {
-        if let url = candidate.stills.indices.contains(page) ? candidate.stills[page] : nil {
+        if let url = candidate.stills.first {
             Color.clear
                 .overlay {
                     FramedPhoto(url: url, window: 1000) { Color(uiColor: .secondarySystemBackground) }
@@ -367,23 +364,15 @@ struct DeckCard: View {
     }
 
     private var name: some View {
-        Button {
-            open?()
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(candidate.name).font(.system(size: 30, weight: .bold))
-                    if let age = candidate.age { Text("\(age)").font(.system(size: 30)) }
-                }
-                Text(candidate.longDetails).font(.subheadline).foregroundStyle(.white.opacity(0.9))
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(candidate.name).font(.system(size: 30, weight: .bold))
+                if let age = candidate.age { Text("\(age)").font(.system(size: 30)) }
             }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
+            Text(candidate.longDetails).font(.subheadline).foregroundStyle(.white.opacity(0.9))
         }
-        .buttonStyle(.plain)
-        // Not .disabled: that greys the name and details out in the check deck, where nothing opens.
-        .allowsHitTesting(open != nil)
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var firstPage: some View {
@@ -426,47 +415,6 @@ struct DeckCard: View {
                     .strokeBorder(.speaking, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
             }
             .accessibilityLabel("Goodhour isn't sure: \(candidate.reason) \(candidate.question ?? "")")
-    }
-
-    @ViewBuilder private var laterPage: some View {
-        if prompts.indices.contains(page - 1) {
-            let prompt = prompts[page - 1]
-            VStack(alignment: .leading, spacing: 4) {
-                Text(prompt.question).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                Text(prompt.answer).font(.title3).fontDesign(.serif)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(.black.opacity(0.25), in: .rect(cornerRadius: 20))
-            .background(.ultraThinMaterial, in: .rect(cornerRadius: 20))
-        }
-        name
-        if !facts.isEmpty {
-            FlowLayout(spacing: 6) {
-                ForEach(facts.prefix(5), id: \.self) { fact in
-                    Text(fact)
-                        .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(.ultraThinMaterial, in: .capsule)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var dots: some View {
-        if pages > 1 {
-            HStack(spacing: 4) {
-                ForEach(0..<pages, id: \.self) { index in
-                    Capsule()
-                        .fill(.white.opacity(index == page ? 1 : 0.35))
-                        .frame(height: 3)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .accessibilityHidden(true)
-        }
     }
 
     /// Goodhour's call, stamped in the corner before the user does anything: LIKE (top right), PASS (top left), or
