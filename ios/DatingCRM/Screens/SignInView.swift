@@ -20,9 +20,10 @@ struct SignInView: View {
     @State private var sentNumber = ProcessInfo.processInfo.environment["DCRM_PHONE"]
     /// Whether a code went to `sentNumber`.
     @State private var codeSent = ProcessInfo.processInfo.environment["DCRM_PHONE"] != nil
-    /// Nil until the server asks for an invite code: the number has no account yet.
+    /// Whether the server asked for an invite code: the number has no account yet.
     /// `DCRM_INVITE=K7QX-M2PA` asks for it in scripted simulator checks.
-    @State private var inviteCode = ProcessInfo.processInfo.environment["DCRM_INVITE"]
+    @State private var asksInvite = ProcessInfo.processInfo.environment["DCRM_INVITE"] != nil
+    @State private var invite = ProcessInfo.processInfo.environment["DCRM_INVITE"] ?? ""
     /// The invite code the code went out with, shown as the user's text.
     @State private var sentInvite: String?
     @State private var codeSentAt = Date.now
@@ -62,8 +63,11 @@ struct SignInView: View {
 
     /// The line the panel waits for: the last one Goodhour has to say on this step.
     private var lastLine: Line {
-        codeSent ? .codeSent : inviteCode != nil ? .askInvite : .askNumber
+        codeSent ? .codeSent : asksInvite ? .askInvite : .askNumber
     }
+
+    /// The step the panel shows.
+    private var step: Field { codeSent ? .code : asksInvite ? .invite : .number }
 
     private var panelShown: Bool { arrived.contains(lastLine) || motionReduced }
 
@@ -122,7 +126,7 @@ struct SignInView: View {
             if let sentNumber {
                 SentMessage(text: shown(sentNumber)).transition(sentTransition)
             }
-            if inviteCode != nil || sentInvite != nil {
+            if asksInvite || sentInvite != nil {
                 message("I don't know this number yet. What's your invite code?", .askInvite, after: nil)
             }
             if let sentInvite {
@@ -140,7 +144,7 @@ struct SignInView: View {
         }
         .padding(.bottom, 4)
         .animation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.15), value: codeSent)
-        .animation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.15), value: inviteCode == nil)
+        .animation(motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.15), value: asksInvite)
     }
 
     /// One of Goodhour's lines: typing dots, then the line. It comes once the line `after` it has arrived (nil: at
@@ -149,7 +153,8 @@ struct SignInView: View {
         if after.map({ arrived.contains($0) }) ?? true || motionReduced {
             GoodhourMessage(text: text, start: line != .hello || !held) {
                 arrived.insert(line)
-                if line == lastLine { focusStep() }
+                // The first time only: after that, focus moves with the step, so the keyboard never drops.
+                if line == lastLine && focus == nil { focus = step }
             }
             .transition(.identity)
         }
@@ -166,16 +171,14 @@ struct SignInView: View {
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Group {
-                if codeSent, let number = sentNumber {
-                    codeStep(number)
-                } else if let invite = Binding($inviteCode) {
-                    inviteStep(invite)
-                } else {
-                    numberStep
-                }
+            // Every step's field stays in the panel, the others folded away, so focus moves from one field to the
+            // next and the keyboard stays up: a focused field taken out drops the keyboard, and it comes back up
+            // for the next.
+            VStack(spacing: 0) {
+                numberStep.folded(step != .number)
+                inviteStep.folded(step != .invite)
+                codeStep(sentNumber ?? "").folded(step != .code)
             }
-            .transition(.opacity)
             if let error {
                 PlainError(text: error.text, details: error.details).transition(.opacity)
             }
@@ -196,9 +199,9 @@ struct SignInView: View {
         }
     }
 
-    private func inviteStep(_ invite: Binding<String>) -> some View {
+    private var inviteStep: some View {
         VStack(spacing: 12) {
-            TextField("Invite code", text: invite, prompt: Text("K7QX-M2PA").foregroundStyle(.secondaryText))
+            TextField("Invite code", text: $invite, prompt: Text("K7QX-M2PA").foregroundStyle(.secondaryText))
                 .font(.title3.monospacedDigit())
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
@@ -212,8 +215,8 @@ struct SignInView: View {
                 SetupHaptics.proceed()
                 Task { await sendCode() }
             }
-            .buttonStyle(PrimaryCapsuleStyle(filled: !invite.wrappedValue.isEmpty))
-            .disabled(invite.wrappedValue.isEmpty || isWorking)
+            .buttonStyle(PrimaryCapsuleStyle(filled: !invite.isEmpty))
+            .disabled(invite.isEmpty || isWorking)
             HStack {
                 Spacer()
                 wrongNumber
@@ -319,7 +322,8 @@ struct SignInView: View {
                 sentNumber = nil
                 sentInvite = nil
                 codeSent = false
-                inviteCode = nil
+                asksInvite = false
+                invite = ""
                 code = ""
                 error = nil
                 arrived.remove(.askInvite)
@@ -343,11 +347,6 @@ struct SignInView: View {
         return "+\(code) \(PhoneNumber.formatted(split.national, region: split.region))"
     }
 
-    /// The step's field, once its line has arrived, so the keyboard comes with the panel.
-    private func focusStep() {
-        focus = codeSent ? .code : inviteCode != nil ? .invite : .number
-    }
-
     /// How steps come and go: a short, critically damped spring, or a plain fade with Reduce Motion.
     private var reveal: Animation { motionReduced ? .easeInOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0) }
 
@@ -362,24 +361,26 @@ struct SignInView: View {
             }
             return
         }
-        let invite = inviteCode?.trimmingCharacters(in: .whitespaces)
+        let inviteSent = asksInvite ? invite.trimmingCharacters(in: .whitespaces) : nil
         isWorking = true
         defer { isWorking = false }
         do {
-            try await session.requestCode(phone: number, inviteCode: invite)
+            try await session.requestCode(phone: number, inviteCode: inviteSent)
             withAnimation(reveal) {
                 sentNumber = number
-                if let invite, !invite.isEmpty {
-                    sentInvite = invite
-                    inviteCode = nil
+                if let inviteSent, !inviteSent.isEmpty {
+                    sentInvite = inviteSent
+                    asksInvite = false
                 }
                 codeSent = true
                 codeSentAt = .now
                 code = ""
                 error = nil
             }
+            // Straight from the field before, so the keyboard only changes to digits.
+            focus = .code
         } catch {
-            let asksForInvite = (error as? APIError)?.status == 403 && inviteCode == nil
+            let asksForInvite = (error as? APIError)?.status == 403 && !asksInvite
             let shown = refusal(for: error, [
                 403: "That invite code didn't work. It may be mistyped or already used.",
                 422: "That number looks too short or too long. Check it and its country.",
@@ -390,12 +391,13 @@ struct SignInView: View {
                 if asksForInvite {
                     // Not an error: Goodhour asks for the invite code in the thread.
                     sentNumber = number
-                    inviteCode = ""
+                    asksInvite = true
                     self.error = nil
                 } else {
                     self.error = shown
                 }
             }
+            if asksForInvite { focus = .invite }
         }
     }
 
@@ -424,6 +426,18 @@ struct SignInView: View {
         let text = (error as? APIError).flatMap { byStatus[$0.status] }
             ?? "Goodhour couldn't be reached. Check your connection and try again."
         return Refusal(text: text, details: errorDetails(error))
+    }
+}
+
+extension View {
+    /// A step of the sign-in panel that is not showing: folded to no height, hidden and out of reach, but still there,
+    /// so focus can move into its field without the keyboard going down first.
+    fileprivate func folded(_ folded: Bool) -> some View {
+        frame(height: folded ? 0 : nil, alignment: .top)
+            .clipped()
+            .opacity(folded ? 0 : 1)
+            .allowsHitTesting(!folded)
+            .accessibilityHidden(folded)
     }
 }
 
