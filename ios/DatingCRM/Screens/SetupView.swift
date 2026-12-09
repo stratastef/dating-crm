@@ -350,7 +350,7 @@ private struct SetupPageView: View {
         switch page {
         case .preferences:
             greets
-                ? "Hi. I write drafts in your voice, as much or as little as you want. A few quick questions first."
+                ? "You're in. I write drafts in your voice, as much or as little as you want. A few quick questions first."
                 : "Welcome back. Just a few things left."
         case .pastChats:
             "Show me how you text: a few chats that went well, and a few that didn't."
@@ -1014,6 +1014,7 @@ private struct PasteChatSheet: View {
 private struct DatingAppsStep: View {
     @Bindable var model: SetupModel
     @State private var connecting: ConnectedApp?
+    @AppStorage(DeveloperMode.key) private var developerMode = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1027,6 +1028,9 @@ private struct DatingAppsStep: View {
                     switch app.state {
                     case .connected:
                         Image(systemName: "checkmark.circle.fill").font(.title3).accessibilityLabel("Connected")
+                    case .notConnected where !DeveloperMode.canConnect(app.app, developer: developerMode),
+                         .copilotOnly where !DeveloperMode.canConnect(app.app, developer: developerMode):
+                        Text("Coming soon").font(.subheadline).foregroundStyle(.secondaryText)
                     case .notConnected, .broken, .copilotOnly:
                         Button("Connect") {
                             SetupHaptics.choice()
@@ -1057,7 +1061,10 @@ private struct DatingAppsStep: View {
     }
 
     private func status(_ app: ConnectedApp) -> String {
-        switch app.state {
+        if app.state == .notConnected && !DeveloperMode.canConnect(app.app, developer: developerMode) {
+            return "Drafts for now: you copy each message."
+        }
+        return switch app.state {
         case .connected: "Connected. Matches sync every 15 minutes."
         case .broken: "Stopped working. Connect again."
         case .copilotOnly: "Copilot only: drafts, and you copy."

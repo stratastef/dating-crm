@@ -12,7 +12,7 @@ A script added at document start (`TinderTokenScript`) catches the `X-Auth-Token
 - Its user agent adds `Version/<iOS> Mobile/15E148 Safari/604.1`, as mobile Safari does, so tinder.com shows its web sign-in and not an App Store prompt.
 - Pop-up windows (Apple, Facebook) open over the page and close themselves; links to `tinder://` or the App Store are cancelled.
 - Google refuses sign-in inside an embedded web view, so the sheet says to use a phone number or Apple.
-- If no token is accepted or the connect call fails, the sheet shows the error; **Paste a session token instead** reveals the steps below.
+- The Connect sheet (`ConnectAppSheet`) shows the app's tile, three promises (reads your matches and chats, sends only what you allow, never sees your password) and one button, Sign in to Tinder. If no token is accepted or the connect call fails, the sheet says so plainly, with a "Details" tap for the status and what Tinder answered. Pasting a token is only in developer mode (`DeveloperMode`: a long press on sign-in's lockup, or on the version line under You): **Developer: paste a session token** reveals the steps below. Outside developer mode, Hinge says "Coming soon" on the sheet, in Connected apps and in setup.
 
 First real-account test (2026-12-08): the sign-in finished but the connection broke almost at once, and the page opened on the home page instead of the sign-in. The header capture, the check with Tinder and the "Log in" click came from that. The third test (after the headers deployed) showed `401` on matches from the phone too, so the token was not yet a full session: the check moved from the profile to matches. Still to confirm: which of the token alone or the token with headers Tinder accepts from the server, and whether it accepts the server's address at all.
 
@@ -21,7 +21,7 @@ First real-account test (2026-12-08): the sign-in finished but the connection br
 1. On your computer, log in at <https://tinder.com> in a desktop browser.
 2. Open the developer tools (F12), then the Network tab, and reload the page.
 3. Click any request to `api.gotinder.com` and copy the value of the `X-Auth-Token` request header. The same value is in Application > Local Storage > `https://tinder.com` under the key `TinderWeb/APIToken`.
-4. On the phone, paste it under You > Connected apps > Tinder > Connect > Paste a session token instead, which shows these steps. Or send it to your server from the computer. `$API_TOKEN` is your Dating CRM token from `python -m app.auth`:
+4. On the phone, paste it under You > Connected apps > Tinder > Connect > Developer: paste a session token (developer mode only), which shows these steps. Or send it to your server from the computer. `$API_TOKEN` is your Dating CRM token from `python -m app.auth`:
 
 ```sh
 curl -X PUT http://localhost:8000/connectors/tinder/token \
