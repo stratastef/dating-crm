@@ -49,11 +49,13 @@ struct SwipeDeck: View {
                         .tourSpotlight(.swipe)
                 }
             }
-            .overlay(alignment: .bottom) {
+            // At the card's top, so the name, details and Goodhour's read stay readable under it.
+            .overlay(alignment: .top) {
                 if asking, let top = cards.first, let item = top.paidItem, answer != nil {
                     superLike(top, item)
                         .padding(10)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .padding(.top, 14)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
             if let top = cards.first {
@@ -200,7 +202,7 @@ struct SwipeDeck: View {
             if !item.reason.isEmpty {
                 Text(item.reason).fontDesign(.serif)
             }
-            Text(item.cost.map { "It spends one your account holds (\($0))." } ?? "It spends one your account holds.")
+            Text(item.cost.map { "It spends one of the ones your account holds (\($0))." } ?? "It spends one of the ones your account holds.")
                 .font(.subheadline)
                 .fontDesign(.serif)
                 .foregroundStyle(.secondaryText)
@@ -247,18 +249,24 @@ struct DeckCard: View {
     private var facts: [String] { candidate.profile?.facts ?? [] }
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            photo
-            LinearGradient(
-                stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.35), location: 0.6),
-                        .init(color: .black.opacity(0.88), location: 1)],
-                startPoint: .top, endPoint: .bottom)
-                .allowsHitTesting(false)
-            VStack(alignment: .leading, spacing: 10) {
-                if page > 0 { laterPage } else { firstPage }
+        // The photo sets the card's size from what the deck offers, so long fact chips wrap instead of widening it.
+        photo
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.black)
+            .overlay {
+                LinearGradient(
+                    stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.35), location: 0.6),
+                            .init(color: .black.opacity(0.88), location: 1)],
+                    startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false)
             }
-            .padding(16)
-        }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if page > 0 { laterPage } else { firstPage }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            }
         .overlay(alignment: candidate.suggestion == .pass ? .topLeading : .topTrailing) { cornerStamp }
         .overlay(alignment: dragged?.swipe == .like ? .topLeading : .topTrailing) { dragStamp }
         .overlay(alignment: .top) { dots }
@@ -312,7 +320,8 @@ struct DeckCard: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(open == nil)
+        // Not .disabled: that greys the name and details out in the check deck, where nothing opens.
+        .allowsHitTesting(open != nil)
     }
 
     @ViewBuilder private var firstPage: some View {

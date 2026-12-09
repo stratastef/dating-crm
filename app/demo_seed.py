@@ -562,7 +562,7 @@ CANDIDATES = [
 
 # The swipe profiles the screen is unsure about: (reason, question). The Swipe tab asks the user about these.
 UNSURE = {
-    "eli": ("Hikes and camps like you, but lives 25 mi away.", "Is 25 miles too far?"),
+    "eli": ("Hikes and camps like you, but lives a long drive away.", "Is that too far for you?"),
     "tess": ("Says social smoker; you listed smoking as a dealbreaker.", "Is the odd cigarette a dealbreaker?"),
 }
 

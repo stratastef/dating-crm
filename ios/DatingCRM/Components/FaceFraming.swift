@@ -79,6 +79,7 @@ final class FramedPhotoLoader {
     }
 
     private static let cache = NSCache<NSURL, Entry>()
+    private static let detection = DispatchQueue(label: "FramedPhotoLoader.detection", qos: .userInitiated)
 
     private(set) var loaded: Loaded?
 
@@ -92,7 +93,11 @@ final class FramedPhotoLoader {
         guard let (data, _) = try? await URLSession.shared.data(from: url), let image = UIImage(data: data) else {
             return
         }
-        let face = await Task.detached(priority: .userInitiated) { FaceFraming.detectFace(in: data) }.value
+        // Vision blocks its thread, so it runs on its own serial queue: on the Swift pool, a grid of 20 photos took
+        // every cooperative thread and nothing async could finish.
+        let face = await withCheckedContinuation { continuation in
+            Self.detection.async { continuation.resume(returning: FaceFraming.detectFace(in: data)) }
+        }
         let result = Loaded(image: image, face: face)
         Self.cache.setObject(Entry(result), forKey: url as NSURL)
         loaded = result

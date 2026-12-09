@@ -291,8 +291,10 @@ private struct CheckDeck: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                if index < people.count {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
                 }
             }
             .haptic(.done, trigger: index) { _, new in new >= people.count }
@@ -315,8 +317,10 @@ struct HoldToSend: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            HourMark(ring: max(progress, 0.02), dot: 0)
+            // Only while holding: at rest a near-empty ring reads as a stray dot.
+            HourMark(ring: progress, dot: progress >= 1 ? 1 : 0)
                 .frame(width: 22, height: 22)
+                .opacity(holding ? 1 : 0)
                 .environment(\.colorScheme, .light)
             Text(hint && !holding ? "Keep holding to send" : title)
                 .font(.headline)

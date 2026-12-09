@@ -506,7 +506,7 @@ struct SwipeCandidate: Codable, Identifiable, Hashable {
 enum SwipeLayout: String, Codable, CaseIterable, Identifiable {
     /// Goodhour deals: one card at a time with its call on it, swiped left or right.
     case deck = "one_at_a_time"
-    /// Goodhour sorts: its likes as a grid of faces to untick, its passes, and a hold to send them all.
+    /// Goodhour sorts: its likes as a grid of faces to swipe through, its passes, and a hold to send them all.
     case sorted = "list"
 
     var id: Self { self }
@@ -521,7 +521,7 @@ enum SwipeLayout: String, Codable, CaseIterable, Identifiable {
     var summary: String {
         switch self {
         case .deck: "One profile at a time with Goodhour's call on the card. Swipe right to like, left to pass."
-        case .sorted: "Goodhour sorts each batch into likes and passes. Untick anyone you disagree with, then send."
+        case .sorted: "Goodhour sorts each batch into likes and passes. Swipe through to check them, then hold to send."
         }
     }
 

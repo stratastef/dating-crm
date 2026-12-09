@@ -42,6 +42,7 @@ PRESCREEN_SYSTEM = (
     " When the profile is a close call that turns on one thing the user has not said (a distance just past what"
     " they want, a habit they never mentioned), answer `unsure` on the first line, one short reason on the"
     " second, and on the third the one question to ask the user, answerable by like or pass, under 80 characters."
+    " Never write a distance with its unit (the app may show km): say \"that far\" or \"a long drive\"."
     " Use `unsure` sparingly: most profiles are a like or a pass."
     " `manual_swipes` are profiles where the user swiped against an earlier screen, and `rated_dates` are the"
     " user's notes on dates they rated, 5 being best: weigh both as what the user wants in practice."

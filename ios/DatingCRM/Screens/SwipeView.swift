@@ -79,8 +79,8 @@ struct SwipeView: View {
             Text("Swipe")
                 .font(.largeTitle.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
-            if !batch.isEmpty, layout != .sorted {
-                Text("\(batch.count) new").font(.subheadline).foregroundStyle(.secondaryText)
+            if !candidates.isEmpty, layout != .sorted, sending == nil {
+                Text("\(candidates.count) new").font(.subheadline).foregroundStyle(.secondaryText)
             }
             Spacer()
             Menu {
@@ -156,7 +156,7 @@ struct SwipeView: View {
         VStack(alignment: .leading, spacing: 12) {
             messages
             if !batch.isEmpty {
-                PileCounters(batch: batch, decided: decided, last: lastPile)
+                PileCounters(batch: batch, decided: decided, current: dealt.first?.suggestion ?? lastPile)
             }
             let cards = Array(dealt.prefix(2))
             if !cards.isEmpty {
@@ -169,8 +169,8 @@ struct SwipeView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.bottom, toast == nil ? 8 : 64)
-        .animation(.snappy, value: toast == nil)
+        // Room for the Undo toast always, so the buttons never jump under a quick second tap.
+        .padding(.bottom, 64)
     }
 
     // MARK: The end of a batch
@@ -328,6 +328,7 @@ struct SwipeView: View {
     /// Takes the candidates off the screen now and sends the swipes when the toast is gone, unless Undo comes first.
     private func decide(_ decisions: [(candidate: SwipeCandidate, swipe: Swipe)]) {
         let ids = Set(decisions.map(\.candidate.id))
+        notice = nil
         haptic = Haptic(decisions.contains { $0.swipe == .like } ? .press : .tap)
         withAnimation(.snappy) { candidates.removeAll { ids.contains($0.id) } }
         held.formUnion(ids)
@@ -363,8 +364,8 @@ struct SwipeView: View {
             do {
                 if try await !client.swipe(candidateID: candidate.id, swipe) {
                     notice = """
-                    Saved your \(swipe.rawValue) on \(candidate.name). \(candidate.app.capitalized) could not be \
-                    reached: swipe there by hand.
+                    \(candidate.app.capitalized) couldn't be reached for \(candidate.name). Your \(swipe.rawValue) is \
+                    saved here: swipe \(candidate.name) there by hand.
                     """
                 }
             } catch {
@@ -418,11 +419,12 @@ struct SwipeView: View {
 }
 
 /// The deck's pile counters (mockup H1): "♥ 5 of 8", "✕ 2 of 4", "? 0 of 2" in three glass capsules, counting up
-/// as the user gets through each pile Goodhour sorted the batch into. The pile the last card came from is outlined.
+/// as the user gets through each pile Goodhour sorted the batch into. The pile of the card on top is outlined.
 private struct PileCounters: View {
     let batch: [SwipeCandidate]
     let decided: [Int: Swipe]
-    let last: SwipeSuggestion?
+    /// The pile of the card on top now, outlined.
+    let current: SwipeSuggestion?
 
     private static let piles: [(SwipeSuggestion, String)] = [(.like, "heart.fill"), (.pass, "xmark"),
                                                              (.unsure, "questionmark")]
@@ -441,14 +443,15 @@ private struct PileCounters: View {
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .glassEffect(.regular, in: .rect(cornerRadius: 14))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary, lineWidth: last == pile ? 2 : 0)
+                    RoundedRectangle(cornerRadius: 14).strokeBorder(pile == .unsure ? Color.unsure : Color.primary, lineWidth: current == pile ? 2 : 0)
                 }
-                .scaleEffect(last == pile ? 1.04 : 1)
+                .scaleEffect(current == pile ? 1.04 : 1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(pile.title): \(done) of \(people.count)")
             }
         }
         .animation(.snappy, value: decided)
+        .animation(.snappy, value: current)
     }
 }
 

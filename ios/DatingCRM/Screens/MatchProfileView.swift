@@ -66,6 +66,8 @@ struct MatchProfileView: View {
         }
         .scrollDisabled(zoomed != nil)  // two fingers on a photo zoom it, they don't scroll the page
         .safeAreaBar(edge: .bottom) { bar }
+        // A hard edge: with the soft one the last lines read through the Pass and Like buttons.
+        .scrollEdgeEffectStyle(.hard, for: .bottom)
     }
 
     private var header: some View {

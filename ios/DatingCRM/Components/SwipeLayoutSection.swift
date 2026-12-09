@@ -26,10 +26,11 @@ struct SwipeLayoutSection: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
-        } header: {
-            Text("Swipe style").foregroundStyle(Color.primary)
         } footer: {
-            Text("Until you choose, Swipe deals one profile at a time. You can change it here at any time.")
+            // The screen's title already says Swipe style, so the section has no header of its own.
+            Text(layout == nil
+                 ? "Until you choose, Swipe deals one profile at a time. You can change it here at any time."
+                 : "You can change it here at any time.")
                 .fontDesign(.serif)
                 .foregroundStyle(.secondaryText)
         }
