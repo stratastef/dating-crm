@@ -11,7 +11,6 @@ struct TodayView: View {
     @State private var today: Today?
     @State private var error: String?
     @State private var path: [Card] = []
-    @State private var rating: Card?
     @State private var timeZoneSent = false
     @State private var scrolled: CGFloat = 0
     /// Setup open over Today, on the page of the row tapped.
@@ -76,11 +75,6 @@ struct TodayView: View {
             .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: Card.self) { card in
                 CardDetailView(client: client, card: card) { _ in }
-            }
-            .sheet(item: $rating) { card in
-                DateRatingSheet(name: card.name) { stars, note in
-                    Task { await rate(card, stars, note) }
-                }
             }
             .fullScreenCover(item: $settingUp, onDismiss: { Task { await load() } }) { opening in
                 SetupView(client: client, start: opening.start) { settingUp = nil }
@@ -186,7 +180,16 @@ struct TodayView: View {
             Section {
                 ForEach(items) { item in
                     if item.kind == .rateDate {
-                        Button { rating = item.card } label: { TodayRow(item: item) }
+                        // The Pipeline's row: the five tiles under the name, one tap rates.
+                        VStack(alignment: .leading, spacing: 8) {
+                            // A button, not a NavigationLink: a link takes the whole row's taps, tiles too.
+                            Button { path.append(item.card) } label: { TodayRow(item: item).contentShape(.rect) }
+                                .buttonStyle(.plain)
+                            RatingRow(rating: Binding(get: { nil }, set: { value in
+                                if let value { Task { await rate(item.card, value) } }
+                            }), compact: true)
+                            .padding(.leading, 62)
+                        }
                     } else {
                         NavigationLink(value: item.card) { TodayRow(item: item) }
                     }
@@ -226,10 +229,11 @@ struct TodayView: View {
         }
     }
 
-    private func rate(_ card: Card, _ stars: Int, _ note: String) async {
+    /// A rating from the row's tiles. A good date is the brand moment; a lower one gets no celebration.
+    private func rate(_ card: Card, _ stars: Int) async {
         var card = card
         card.dateRating = stars
-        card.dateNote = note
+        if stars >= 4 { HourRing.play() }
         do {
             _ = try await client.update(card)
             await load()
@@ -539,7 +543,7 @@ private struct TodayRow: View {
         case .date: nil
         case .nextAction: item.card.nextAction
         case .stalled: "Revive or archive"
-        case .rateDate: "Rate your date"
+        case .rateDate: "How was the date?"
         }
     }
 

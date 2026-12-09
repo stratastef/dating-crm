@@ -78,3 +78,9 @@ def profile_lines(profile: dict | None) -> list[str]:
         *([f"facts: {'; '.join(profile['facts'])}"] if profile.get("facts") else []),
         *(f"prompt: {prompt['question']} / {prompt['answer']}" for prompt in profile.get("prompts") or []),
     ]
+
+
+def moved_to(stage: str) -> str:
+    """The SET clause that records a move into `stage` in `cards.stage_dates`, for an UPDATE that writes the stage as
+    a literal next to `stage_changed_at = now()`. `stage` is one of the code's own stage names, never user input."""
+    return f"stage_dates = stage_dates || jsonb_build_object('{stage}', now())"

@@ -7,8 +7,8 @@ extension ShapeStyle where Self == Color {
     /// count and Today's counter. Never on buttons, links or the selected tab.
     static var accent: Color { Color(light: 0x4F46E5, dark: 0xA5B4FC) }
 
-    /// Pink, only for hot leads in Today's header sentence ("2 of them hot"), the color field's warm tone. 4.5:1 or
-    /// more on the page in light and dark.
+    /// Pink, only for hot leads: Today's header sentence ("2 of them hot"), the ring round a hot face on the Pipeline,
+    /// the color field's warm tone. 4.5:1 or more on the page in light and dark.
     static var hot: Color { Color(light: 0xBE185D, dark: 0xF472B6) }
 
     /// Behind monograms and accent tiles.

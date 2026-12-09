@@ -70,6 +70,21 @@ struct APIClientTests {
         #expect(try sentJSON(request) == ["name": "Ada", "app": "feeld", "stage": "chatting"] as NSDictionary)
     }
 
+    @Test func snoozesACardWithOnlyItsTimeAndWakesItWithNull() async throws {
+        let card = #"{"id": 9, "app": "tinder", "name": "Ada", "stage": "chatting", "notes": "", "stalled": false, "hot": false}"#
+        server.respond(card)
+        server.respond(card)
+        let until = Date(timeIntervalSince1970: 1_795_168_800)
+
+        _ = try await server.client().snooze(cardID: 9, until: until)
+        _ = try await server.client().snooze(cardID: 9, until: nil)
+
+        #expect(server.requests.map(\.httpMethod) == ["PATCH", "PATCH"])
+        #expect(server.requests.first?.url?.absoluteString == "https://crm.test/cards/9")
+        #expect(try sentJSON(server.requests[0]) == ["snoozed_until": "2026-11-20T10:00:00Z"] as NSDictionary)
+        #expect(try sentJSON(server.requests[1]) == ["snoozed_until": NSNull()] as NSDictionary)
+    }
+
     @Test func readsThePipelineGroupedByWhoActsNext() async throws {
         server.respond("""
         [{"group": "waiting_for_you", "cards": [

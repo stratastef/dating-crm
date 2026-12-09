@@ -254,25 +254,59 @@ struct ProgressMark: View, Animatable {
 }
 
 /// Today's color field (indigo, amber and pink), low behind setup's glass panel so the glass has something to
-/// bend. The brand kit's one gradient, carried from setup into Today. Plain black with motion reduced.
+/// bend. The brand kit's one gradient, carried from setup into Today. Each tap on setup (a choice, Continue, Skip, Back)
+/// drifts the three lights to their next pose, as the welcome carousel's glow does. Plain black with motion reduced.
 struct SetupGlow: View {
+    /// Taps so far, or any number that changes on each tap.
+    var step = 0
+
     @Environment(\.motionReduced) private var motionReduced
+
+    /// One light: where its center sits in the field (unit square) and its radius.
+    struct Light: Equatable {
+        let x: CGFloat
+        let y: CGFloat
+        let radius: CGFloat
+    }
+
+    /// The indigo, amber and pink lights for each pose. The first is the field as it was before it moved.
+    static let poses: [[Light]] = [
+        [Light(x: 0.25, y: 0.62, radius: 260), Light(x: 0.8, y: 0.58, radius: 200), Light(x: 0.55, y: 0.95, radius: 180)],
+        [Light(x: 0.7, y: 0.55, radius: 250), Light(x: 0.2, y: 0.7, radius: 190), Light(x: 0.4, y: 0.9, radius: 200)],
+        [Light(x: 0.45, y: 0.7, radius: 280), Light(x: 0.85, y: 0.8, radius: 180), Light(x: 0.15, y: 0.5, radius: 170)],
+        [Light(x: 0.15, y: 0.75, radius: 240), Light(x: 0.6, y: 0.5, radius: 210), Light(x: 0.85, y: 0.95, radius: 190)],
+    ]
+
+    static func pose(_ step: Int) -> [Light] {
+        poses[(step % poses.count + poses.count) % poses.count]
+    }
+
+    private static let colors: [Color] = [
+        .accent.opacity(0.42), Color(red: 0.96, green: 0.62, blue: 0.04).opacity(0.26),
+        Color(red: 0.93, green: 0.28, blue: 0.6).opacity(0.18),
+    ]
 
     var body: some View {
         if !motionReduced {
-            ZStack {
-                RadialGradient(
-                    colors: [.accent.opacity(0.42), .clear], center: UnitPoint(x: 0.25, y: 0.62), startRadius: 0,
-                    endRadius: 260)
-                RadialGradient(
-                    colors: [Color(red: 0.96, green: 0.62, blue: 0.04).opacity(0.26), .clear],
-                    center: UnitPoint(x: 0.8, y: 0.58), startRadius: 0, endRadius: 200)
-                RadialGradient(
-                    colors: [Color(red: 0.93, green: 0.28, blue: 0.6).opacity(0.18), .clear],
-                    center: UnitPoint(x: 0.55, y: 0.95), startRadius: 0, endRadius: 180)
+            GeometryReader { proxy in
+                let lights = Self.pose(step)
+                ZStack {
+                    ForEach(lights.indices, id: \.self) { i in
+                        let light = lights[i]
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [Self.colors[i], .clear], center: .center, startRadius: 0,
+                                    endRadius: light.radius)
+                            )
+                            .frame(width: light.radius * 2, height: light.radius * 2)
+                            .position(x: proxy.size.width * light.x, y: proxy.size.height * light.y)
+                    }
+                }
             }
             .frame(height: 560)
             .frame(maxHeight: .infinity, alignment: .bottom)
+            .animation(.smooth(duration: 1.1), value: step)
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)

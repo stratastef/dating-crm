@@ -3,10 +3,17 @@ import Foundation
 /// A non-2xx answer from the server.
 struct APIError: LocalizedError, Equatable {
     let status: Int
+    /// The request that was refused, "POST /sign-in/code", for an error's "Details" tap.
+    var route: String?
+    /// The server's own word for the refusal (`detail` in its JSON, such as `wrong_code`), when it gave one.
+    var detail: String?
 
     var errorDescription: String? {
         status == 401 ? "The server rejected the API token." : "The server answered with status \(status)."
     }
+
+    /// Two refusals are the same when their status is: the route and detail are only shown, never checked.
+    static func == (lhs: APIError, rhs: APIError) -> Bool { lhs.status == rhs.status }
 }
 
 /// Every call to the server goes through this type. Add one method per route.
@@ -82,9 +89,16 @@ struct APIClient {
         try await send("PATCH", "cards/\(card.id)", body: Self.encoder.encode(CardChanges(card: card)))
     }
 
-    /// Has Claude write a draft for the card: an opener when it has no messages, a reply otherwise.
-    func writeDraft(cardID: Int) async throws -> Draft {
-        try await send("POST", "cards/\(cardID)/drafts")
+    /// Snoozes the card until `until`: the Pipeline lists it as Snoozed and Today leaves it out. Nil wakes it.
+    func snooze(cardID: Int, until: Date?) async throws -> Card {
+        try await send("PATCH", "cards/\(cardID)", body: Self.encoder.encode(Snooze(snoozedUntil: until?.ISO8601Format())))
+    }
+
+    /// Has Claude write a draft for the card: an opener when it has no messages, a reply otherwise. With `aim`, a
+    /// draft for that purpose, asked for from the card's Next up card.
+    func writeDraft(cardID: Int, aim: DraftAim? = nil) async throws -> Draft {
+        guard let aim else { return try await send("POST", "cards/\(cardID)/drafts") }
+        return try await send("POST", "cards/\(cardID)/drafts", body: Self.encoder.encode(["aim": aim.rawValue]))
     }
 
     /// Stores the user's version of a draft. The server keeps Claude's original next to it.
@@ -552,7 +566,11 @@ struct APIClient {
         }
         let (data, response) = try await transport(request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else { throw APIError(status: status) }
+        guard (200..<300).contains(status) else {
+            let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["detail"]
+                .map { $0 as? String ?? String(describing: $0) }
+            throw APIError(status: status, route: "\(method) /\(path)", detail: detail)
+        }
         return data
     }
 
@@ -587,6 +605,12 @@ struct APIClient {
         encoder.dateEncodingStrategy = .formatted(dayFormat)
         return encoder
     }()
+}
+
+/// What a draft asked for from the Next up card is for; the server words the task (`AIMS` in app/drafts.py).
+enum DraftAim: String {
+    case confirmDate = "confirm_date"
+    case secondDate = "second_date"
 }
 
 private struct Rewrite: Encodable {
@@ -636,6 +660,18 @@ private struct Purge: Encodable {
 
 private struct Purged: Decodable {
     let purged: Int
+}
+
+/// `PATCH /cards/{id}` with only `snoozed_until`, sent as null to wake the card.
+private struct Snooze: Encodable {
+    let snoozedUntil: String?
+
+    enum CodingKeys: CodingKey { case snoozedUntil }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(snoozedUntil, forKey: .snoozedUntil)
+    }
 }
 
 private struct CardChanges: Encodable {

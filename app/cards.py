@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from app import calendar, handover, moments, tombstones
 from app.auth import CurrentUser, Db
 from app.autopilot import autopilot_allowed
-from app.card_lookup import is_video, own_card
+from app.card_lookup import is_video, moved_to, own_card
 from app.drafts import DRAFT_COLUMNS, PLANNED, SCHEDULED, Draft, present
 from app.jobs import enqueue, handler
 from app.review import is_hot_lead
@@ -27,7 +27,7 @@ Stage = Literal["matched", "chatting", "number_swapped", "date_set", "dated", "s
 CARD_COLUMNS = (
     "id, app, external_id, name, stage, stage_changed_at, notes, next_action, due_date, created_at,"
     " stalled_at IS NOT NULL AS stalled, date_rating, date_note, handover, handover_suggestions,"
-    " led_to_date, ai_disclosed, topic, profile"
+    " led_to_date, ai_disclosed, topic, profile, stage_dates, snoozed_until"
 )
 
 # Only cards in these stages can be Stalled. Stalled is a flag (`cards.stalled_at`), not a stage.
@@ -97,11 +97,17 @@ class Card(BaseModel):
     name: str
     stage: str
     stage_changed_at: datetime
+    # When the card last moved into each stage it has been in, by stage name. Filled from `created_at` (Matched)
+    # and `stage_changed_at` (the current stage) where no move was recorded, as on cards from before the record.
+    stage_dates: dict[str, datetime]
     notes: str
     next_action: str | None
     due_date: date | None
     created_at: datetime
     stalled: bool
+    # Snoozed from the Pipeline: until then the card is in the Snoozed group and off Today. Null when not snoozed;
+    # a past time is left as it was and means nothing.
+    snoozed_until: datetime | None
     date_rating: int | None
     date_note: str | None
     # Paused for handover (see `app/handover.py`): `pending`, `taken_over` or null.
@@ -193,6 +199,7 @@ def summarize(db: Connection, user_id: int, cards: Sequence[Row]) -> list[Card]:
     summaries = [
         {
             **card._mapping,
+            "stage_dates": _stage_dates(card),
             "last_message": last_messages.get(card.id),
             "hot": is_hot_lead(db, user_id, card.id),
             "pending_draft": next((draft for draft in drafts.get(card.id, []) if draft.status == "pending"), None),
@@ -208,6 +215,14 @@ def summarize(db: Connection, user_id: int, cards: Sequence[Row]) -> list[Card]:
 
     place(db, user_id, summaries)
     return [Card.model_validate(summary) for summary in summaries]
+
+
+def _stage_dates(card: Row) -> dict[str, datetime]:
+    """The card's `stage_dates`, with Matched and the current stage filled in when no move into them was recorded."""
+    dates = {stage: datetime.fromisoformat(at) for stage, at in (card.stage_dates or {}).items()}
+    dates.setdefault("matched", card.created_at)
+    dates.setdefault(card.stage, card.stage_changed_at)
+    return dates
 
 
 class NewCard(BaseModel):
@@ -331,7 +346,7 @@ def upsert_message(
     if stored:
         db.execute(
             text(
-                "UPDATE cards SET stage = 'chatting', stage_changed_at = now()"
+                f"UPDATE cards SET stage = 'chatting', stage_changed_at = now(), {moved_to('chatting')}"
                 " WHERE id = :card_id AND user_id = :user_id AND stage = 'matched'"
             ),
             {"card_id": card_id, "user_id": user_id},
@@ -346,6 +361,8 @@ class CardChanges(BaseModel):
     due_date: date | None = None
     date_rating: int | None = Field(default=None, ge=1, le=5)
     date_note: str | None = None
+    # Snooze: the card leaves Waiting for you until then. `null` wakes it.
+    snoozed_until: datetime | None = None
 
     @field_validator("name", "stage", "notes")
     @classmethod
@@ -382,6 +399,10 @@ def update_card(card_id: int, changes: CardChanges, user: CurrentUser, db: Db):
     if "stage" in fields:
         # The right-hand side sees the old row, so the time moves only when the stage does.
         assignments.append("stage_changed_at = CASE WHEN stage <> :stage THEN now() ELSE stage_changed_at END")
+        assignments.append(
+            "stage_dates = CASE WHEN stage <> :stage"
+            " THEN stage_dates || jsonb_build_object(CAST(:stage AS text), now()) ELSE stage_dates END"
+        )
         # Archiving, or any move out of the stallable stages, ends Stalled.
         assignments.append(f"stalled_at = CASE WHEN :stage IN {_STALLABLE} THEN stalled_at END")
     if fields.get("date_rating") is not None:
@@ -455,7 +476,7 @@ def insert_message(
     - from either side: autopilot's planned send to the match is dropped;
     - from `me`: the style profile is rewritten from the user's own messages, the card is cut into moments again
       (`app/moments.py`), a pending handover ends, and the card's copied drafts older than the message are `sent`;
-    - from `them`: Stalled is cleared, the handover trigger runs, and chat autopilot is asked to reply.
+    - from `them`: Stalled and a snooze are cleared, the handover trigger runs, and chat autopilot is asked to reply.
 
     Returns the stored message, or None when the user has no such card. `sent_at` defaults to now. A message
     whose `external_id` the card already has raises `IntegrityError`; with `skip_duplicate` it is left alone
@@ -503,8 +524,9 @@ def insert_message(
         )
         return dict(row._mapping)
     # A reply clears Stalled. If it was an old message added late, the next `mark_stalled` run sets the flag again.
+    # It wakes a snoozed card too: the match wrote, so the user should see it.
     db.execute(
-        text("UPDATE cards SET stalled_at = NULL WHERE id = :id AND user_id = :user_id"),
+        text("UPDATE cards SET stalled_at = NULL, snoozed_until = NULL WHERE id = :id AND user_id = :user_id"),
         {"id": card_id, "user_id": user_id},
     )
     # shortcut: Jev is called here, inside the request or the sync job, once per sentence and check. Move

@@ -22,6 +22,10 @@ _Avoid_: Status, column
 A flag on a card in Chatting, Number swapped or Date set after a set number of days with no message from either side. It is not a stage.
 _Avoid_: Dead, cold
 
+**Snoozed**:
+A card the user put out of the way from the Pipeline until a set time (three days, at 9 in the morning). It leaves Waiting for you and Today, except its dates, and comes back early when the match writes.
+_Avoid_: Muted, hidden
+
 **Next action**:
 The one thing the user plans to do next on a card, with an optional due date.
 _Avoid_: Task, to-do

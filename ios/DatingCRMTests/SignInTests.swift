@@ -66,4 +66,23 @@ struct SignInTests {
         #expect(Session.e164("+1 555") == nil)  // too short
         #expect(Session.e164("+0 415 555 0100") == nil)  // no country code starts with 0
     }
+
+    @Test func aRefusalCarriesItsRouteAndTheServersWordForDetails() async throws {
+        server.respond(#"{"detail": "invite_code_needed"}"#, status: 403)
+
+        do {
+            try await APIClient(baseURL: URL(string: "https://crm.test")!, token: "", transport: server.transport)
+                .requestSignInCode(phone: "+15555550100")
+            Issue.record("The code request was not refused")
+        } catch let refused as APIError {
+            #expect(refused == APIError(status: 403))
+            #expect(refused.details == "403 from POST /sign-in/code: invite_code_needed")
+        }
+    }
+
+    @Test func onlyDeveloperModeConnectsAppsThatAreNotOutYet() {
+        #expect(DeveloperMode.canConnect("tinder", developer: false))
+        #expect(!DeveloperMode.canConnect("hinge", developer: false))
+        #expect(DeveloperMode.canConnect("hinge", developer: true))
+    }
 }
