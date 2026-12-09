@@ -312,7 +312,7 @@ class Layout(BaseModel):
 
 
 class StoredLayout(BaseModel):
-    layout: Literal["one_at_a_time", "list"] | None  # null until the user picks: the app shows one at a time
+    layout: Literal["one_at_a_time", "list"] | None  # null until the user picks: the app deals the deck
 
 
 @router.get("/swipes/layout", response_model=StoredLayout)

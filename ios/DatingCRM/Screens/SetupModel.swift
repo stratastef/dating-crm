@@ -284,7 +284,7 @@ final class SetupModel {
     }
 
     /// One at a time until the user picks: Continue stores what is shown.
-    var shownLayout: SwipeLayout { swipeLayout ?? .oneAtATime }
+    var shownLayout: SwipeLayout { swipeLayout ?? .deck }
 
     func chooseLayout(_ layout: SwipeLayout) async {
         let before = swipeLayout

@@ -30,7 +30,7 @@ Each step reads the route or helper that owns it (`sync.connected_apps`, `calend
 - **Fixed at the top:** Back (from page 2), Skip (this page only; it stays under You), and the hour ring (`ProgressMark`, 58 pt) with "2 of 7" under it. The ring draws a segment per page passed (600 ms ease) and closes on the last page, where the dot lands.
 - **Below it, the page slides** sideways (spring, 450 ms; a fade with motion reduced): Goodhour's line in a bubble labelled "Goodhour", then the question in New York, then the panel. The line and the question type out (`TypedText`, about 35 letters a second); the panel rises once the line has typed. With motion reduced the text shows at once.
 - **The panel** is Liquid Glass (`.setupPanel()`) at the bottom, holding the answers, Continue (the only primary button) and Finish later (saves and opens Today). Behind it sits `SetupGlow`, Today's color field moved low so the glass has something to bend (brand kit: the one gradient, carried from setup into Today); none with motion reduced.
-- **Every choice saves at once** (text a second after typing stops, as under You), so Back, Skip and Finish later lose nothing. Continue on autonomy stores the levels as shown, and on swipe layout stores "One at a time" if nothing was picked, so keeping the defaults counts as choosing them.
+- **Every choice saves at once** (text a second after typing stops, as under You), so Back, Skip and Finish later lose nothing. Continue on autonomy stores the levels as shown, and on the swipe style stores "Swipe with Goodhour" (the deck) if nothing was picked, so keeping the defaults counts as choosing them.
 
 **Pages.**
 

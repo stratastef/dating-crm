@@ -70,7 +70,7 @@ struct YouView: View {
                         SettingsLabel(title: "What you want", symbol: "heart")
                     }
                     NavigationLink { swipeLayout } label: {
-                        SettingsLabel(title: "Swipe layout", symbol: "square.stack")
+                        SettingsLabel(title: "Swipe style", symbol: "square.stack")
                     }
                 } header: {
                     header("How Goodhour works for you")
@@ -293,7 +293,7 @@ struct YouView: View {
     }
 
     private var swipeLayout: some View {
-        List { SwipeLayoutSection(client: client) }.navigationTitle("Swipe layout")
+        List { SwipeLayoutSection(client: client) }.navigationTitle("Swipe style")
     }
 
     private static func rate(_ perHour: Double) -> String {

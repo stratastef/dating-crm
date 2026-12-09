@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Swipe copilot: the server suggests like or pass for each swipe candidate, and the user decides every one, in the
-/// Swipe layout they chose (ADR 0004): one at a time, or a list. A swipe waits out the toast before it is sent, so
+/// Swipe copilot: Goodhour's pre-screen calls like, pass or "not sure" for each swipe candidate, and the user
+/// decides every one in the Swipe style they chose (ADR 0004): Goodhour deals (a deck, swiped one card at a time) or
+/// Goodhour sorts (a grid of its picks, checked and sent together). A swipe waits out the toast before it is sent, so
 /// Undo leaves nothing on the dating app. With swiping Off, the tab says how to turn it on.
 struct SwipeView: View {
     let client: APIClient
@@ -19,8 +20,10 @@ struct SwipeView: View {
     @State private var toast: Toast?
     /// Swiped here, but the swipe waits out the toast: a reload must not show them again.
     @State private var held: Set<Int> = []
-    /// Swiped since the last load, for "2 of 4".
-    @State private var done = 0
+    /// The batch as it loaded, for the deck's progress and the summary at the end.
+    @State private var batch: [SwipeCandidate] = []
+    /// What the user chose since the batch loaded, by candidate.
+    @State private var decided: [Int: Swipe] = [:]
     /// The candidate whose full profile is open.
     @State private var profile: SwipeCandidate?
     /// Here, not on the buttons: a swipe takes its profile off the screen at once.
@@ -30,27 +33,32 @@ struct SwipeView: View {
         Group {
             if swiping == .off {
                 off
-            } else if layout == .list {
-                list
+            } else if loaded && candidates.isEmpty {
+                finished
+            } else if layout == .sorted {
+                VStack(spacing: 0) {
+                    messages.padding(.horizontal, 16)
+                    SwipeSorted(candidates: candidates, open: { profile = $0 }, send: decide)
+                }
             } else {
-                oneAtATime
+                deck
             }
         }
+        // On the whole tab, so a swipe's Undo outlives the last card; the deck makes room for it.
+        .toast($toast)
         .navigationTitle("Swipe")
         .toolbar {
             if loaded && swiping != .off {
-                Button("Find profiles") {
-                    Task { await load { try await client.suggestSwipes(app: app) } }
-                }
-                .disabled(busy)
+                Button("Find profiles") { findMore() }
+                    .disabled(busy)
             }
         }
         .sheet(item: $profile) { candidate in
             MatchProfileView(
                 client: client, person: .init(candidate: candidate),
-                actions: .swipe(suggested: candidate.suggestion) { decide([(candidate, $0)]) })
+                actions: .swipe(suggested: candidate.suggestion.swipe) { decide([(candidate, $0)]) })
         }
-        // Again on every return to the tab: the level or layout may have changed under You.
+        // Again on every return to the tab: the level or style may have changed under You.
         .task { await refresh() }
         .haptic(haptic)
     }
@@ -70,7 +78,7 @@ struct SwipeView: View {
             Label("Swiping is off", systemImage: "rectangle.stack")
         } description: {
             Text("""
-            Set Swipe to Copilot under Autopilot: the app suggests like or pass for each profile, and you decide. \
+            Set Swipe to Copilot under Autopilot: Goodhour calls like or pass on each profile, and you decide. \
             On Autopilot it swipes alone, within your swipe limits.
             """)
             .foregroundStyle(.secondaryText)
@@ -83,58 +91,96 @@ struct SwipeView: View {
         .fontDesign(.serif)
     }
 
-    // MARK: One at a time
+    // MARK: Goodhour deals
 
-    private var oneAtATime: some View {
+    /// Goodhour's likes and passes first, in the server's order, then the ones it is not sure about.
+    private var dealt: [SwipeCandidate] {
+        candidates.sorted { ($0.suggestion == .unsure ? 1 : 0, $0.id) < ($1.suggestion == .unsure ? 1 : 0, $1.id) }
+    }
+
+    private var deck: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            messages
+            if !batch.isEmpty {
+                PileBar(batch: batch, decided: decided)
+            }
+            let cards = Array(dealt.prefix(2))
+            if !cards.isEmpty {
+                SwipeDeck(
+                    cards: cards,
+                    showsLanes: decided.isEmpty || cards[0].suggestion == .unsure,
+                    open: { profile = $0 },
+                    decide: { candidate, swipe in decide([(candidate, swipe)]) },
+                    answer: answer)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, toast == nil ? 8 : 64)
+        .animation(.snappy, value: toast == nil)
+    }
+
+    // MARK: The end of a batch
+
+    /// When nothing waits: what this batch sent and "Find more profiles", or, before any swipe, how to get some.
+    private var finished: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(spacing: 16) {
                 messages
-                if let candidate = candidates.first {
-                    Text("\(done + 1) of \(done + candidates.count)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondaryText)
-                    CandidateCard(candidate: candidate, open: { profile = candidate }, answer: answer)
-                        .tourSpotlight(.swipe)
-                } else if loaded {
+                if decided.isEmpty {
                     empty
+                } else {
+                    summary
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 24)
+            .padding(.bottom, 80)
         }
         .refreshable { await refresh() }
-        // Before the bar, so the toast sits above Pass and Like instead of over them.
-        .toast($toast)
-        .safeAreaBar(edge: .bottom) {
-            if let candidate = candidates.first {
-                SwipeButtons(suggestion: candidate.suggestion) { decide([(candidate, $0)]) }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    // Opaque: the Pass capsule's fill is translucent and would show the text scrolling under it.
-                    .background(Color(uiColor: .systemBackground))
-            }
-        }
     }
 
-    // MARK: List
-
-    private var list: some View {
-        List {
-            messages
-            if !candidates.isEmpty {
-                Button("Accept all suggestions") { decide(candidates.map { ($0, $0.suggestion) }) }
-                    .buttonStyle(.primaryCapsule)
-                    .listRowSeparator(.hidden)
+    private var summary: some View {
+        let likes = batch.filter { decided[$0.id] == .like }
+        let passes = decided.values.filter { $0 == .pass }.count
+        let answered = batch.filter { $0.suggestion == .unsure && decided[$0.id] != nil }.count
+        return VStack(spacing: 14) {
+            HourMark()
+                .frame(width: 64, height: 64)
+                .padding(.top, 40)
+                .accessibilityHidden(true)
+            Text(Self.summaryLine(likes: likes.count, passes: passes))
+                .font(.title.weight(.semibold))
+                .fontDesign(.serif)
+                .multilineTextAlignment(.center)
+            if !likes.isEmpty {
+                HStack(spacing: -10) {
+                    ForEach(likes.prefix(6)) { candidate in
+                        Avatar(name: candidate.name, photo: candidate.stills.first, size: 44)
+                            .overlay { Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 3) }
+                    }
+                }
+                .accessibilityHidden(true)
             }
-            ForEach(candidates) { candidate in
-                CandidateRow(candidate: candidate, open: { profile = candidate }) { decide([(candidate, $0)]) }
+            if answered > 0 {
+                Text("""
+                Goodhour will weigh your \(answered == 1 ? "answer" : "\(answered) answers") when it sorts the \
+                next batch.
+                """)
+                .fontDesign(.serif)
+                .foregroundStyle(.secondaryText)
+                .multilineTextAlignment(.center)
             }
-            if loaded && candidates.isEmpty {
-                empty
-            }
+            Button("Find more profiles") { findMore() }
+                .buttonStyle(.primaryCapsule)
+                .disabled(busy)
+                .padding(.top, 8)
         }
-        .refreshable { await refresh() }
-        .toast($toast)
+        .frame(maxWidth: .infinity)
+    }
+
+    static func summaryLine(likes: Int, passes: Int) -> String {
+        let parts = [likes > 0 ? "\(likes) \(likes == 1 ? "like" : "likes")" : nil,
+                     passes > 0 ? "\(passes) \(passes == 1 ? "pass" : "passes")" : nil].compactMap(\.self)
+        return parts.joined(separator: " and ") + " sent."
     }
 
     // MARK: Shared
@@ -149,9 +195,21 @@ struct SwipeView: View {
     }
 
     private var empty: some View {
-        ContentUnavailableView("No profiles waiting", systemImage: "person.2",
-                               description: Text("Tap Find profiles to get suggestions.").foregroundStyle(.secondaryText))
-            .fontDesign(.serif)
+        ContentUnavailableView {
+            Label("No profiles waiting", systemImage: "person.2")
+        } description: {
+            Text("Goodhour sorts the next ones when you ask.").foregroundStyle(.secondaryText)
+        } actions: {
+            Button("Find profiles") { findMore() }
+                .buttonStyle(.primaryCapsule)
+                .fontDesign(.default)
+                .disabled(busy)
+        }
+        .fontDesign(.serif)
+    }
+
+    private func findMore() {
+        Task { await load { try await client.suggestSwipes(app: app) } }
     }
 
     private func refresh() async {
@@ -165,8 +223,14 @@ struct SwipeView: View {
     private func load(_ fetch: () async throws -> [SwipeCandidate]) async {
         busy = true
         do {
-            candidates = try await fetch().filter { !held.contains($0.id) }
-            done = 0
+            let fresh = try await fetch().filter { !held.contains($0.id) }
+            // Profiles the batch has not seen make a new batch; a reload of the same ones keeps the progress.
+            let known = Set(batch.map(\.id))
+            if !fresh.allSatisfy({ known.contains($0.id) }) {
+                batch = fresh
+                decided = [:]
+            }
+            candidates = fresh
             error = nil
         } catch {
             self.error = "Couldn't load the profiles. Tap to try again."
@@ -179,14 +243,14 @@ struct SwipeView: View {
     private func decide(_ decisions: [(candidate: SwipeCandidate, swipe: Swipe)]) {
         let ids = Set(decisions.map(\.candidate.id))
         haptic = Haptic(decisions.contains { $0.swipe == .like } ? .press : .tap)
-        candidates.removeAll { ids.contains($0.id) }
+        withAnimation(.snappy) { candidates.removeAll { ids.contains($0.id) } }
         held.formUnion(ids)
-        done += decisions.count
+        for (candidate, swipe) in decisions { decided[candidate.id] = swipe }
         let swipes = Held { await self.send(decisions) }
         toast = Toast(text: Self.toastText(decisions)) {
             guard swipes.undo() else { return }  // too late: already on the dating app
             held.subtract(ids)
-            done -= decisions.count
+            for id in ids { decided[id] = nil }
             restore(decisions.map(\.candidate))
         }
     }
@@ -202,7 +266,7 @@ struct SwipeView: View {
                 }
             } catch {
                 self.error = "Couldn't send your \(swipe.rawValue) on \(candidate.name). Tap to try again."
-                done -= 1
+                decided[candidate.id] = nil
                 restore([candidate])
             }
             held.remove(candidate.id)
@@ -222,7 +286,7 @@ struct SwipeView: View {
             if approve {
                 if try await client.approve(paidItemID: item.id).status == "spent" {
                     candidates.removeAll { $0.id == candidate.id }
-                    done += 1
+                    decided[candidate.id] = .like
                     toast = Toast(text: "Super Liked \(candidate.name)")
                     return
                 }
@@ -241,194 +305,66 @@ struct SwipeView: View {
 
     static func toastText(_ decisions: [(candidate: SwipeCandidate, swipe: Swipe)]) -> String {
         guard decisions.count == 1, let first = decisions.first else {
-            return "Accepted \(decisions.count) suggestions"
+            return "Sending " + summaryLine(
+                likes: decisions.filter { $0.swipe == .like }.count,
+                passes: decisions.filter { $0.swipe == .pass }.count
+            ).replacingOccurrences(of: " sent.", with: "")
         }
         return first.swipe == .like ? "Liked \(first.candidate.name)" : "Passed on \(first.candidate.name)"
     }
 }
 
-/// One at a time: the photos full width with the name on glass, the AI's suggestion, the proposed Super Like and
-/// the bio. Pass and Like are buttons in a bar under it; there is no drag gesture.
-private struct CandidateCard: View {
-    let candidate: SwipeCandidate
-    /// Opens the full profile.
-    let open: () -> Void
-    let answer: (SwipeCandidate, Bool) async -> Void
+/// The deck's progress: one thin bar per pile Goodhour sorted the batch into (likes, passes, not sure), each as wide
+/// as its share and filling as the user gets through it, and "9 of 14" under it.
+private struct PileBar: View {
+    let batch: [SwipeCandidate]
+    let decided: [Int: Swipe]
 
-    @State private var answering = false
-    /// How much of the photo the plate covers, so the face is framed above it.
-    @State private var plateHeight: CGFloat = 0
-
-    /// Short enough that the suggestion shows above Pass and Like without scrolling.
-    private static let photoHeight: CGFloat = 400
+    private static let piles: [SwipeSuggestion] = [.like, .pass, .unsure]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            photos
-                .frame(height: Self.photoHeight)
-                .clipShape(.rect(cornerRadius: 30))
-                .overlay(alignment: .bottom) {
-                    plate.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { plateHeight = $0 }
-                }
-            VStack(alignment: .leading, spacing: 4) {
-                AIMarker(.suggests)
-                Text("\(Text(candidate.suggestion.title).bold()). \(candidate.reason)")
-            }
-            if let item = candidate.paidItem {
-                superLike(item)
-            }
-            if !candidate.bio.isEmpty {
-                Text(candidate.bio)
-            }
-        }
-    }
-
-    @ViewBuilder private var photos: some View {
-        if candidate.stills.isEmpty {
-            Text(candidate.name.prefix(1).uppercased())
-                .font(.system(size: 96, weight: .semibold, design: .serif))
-                .foregroundStyle(.accent)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(.top, 40)
-                .background(.accentSoft)
-                .accessibilityHidden(true)
-        } else {
-            TabView {
-                ForEach(Array(candidate.stills.enumerated()), id: \.element) { index, url in
-                    Button {
-                        open()
-                    } label: {
-                        FramedPhoto(url: url, window: Self.photoHeight - plateHeight) {
-                            Color(uiColor: .secondarySystemBackground)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
+        let counts = Self.piles.map { pile in batch.filter { $0.suggestion == pile } }
+        let shown = zip(Self.piles, counts).filter { !$0.1.isEmpty }
+        VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { geometry in
+                let gaps = CGFloat(max(shown.count - 1, 0)) * 4
+                HStack(spacing: 4) {
+                    ForEach(shown.indices, id: \.self) { index in
+                        let pile = shown[index].0, people = shown[index].1
+                        let done = people.filter { decided[$0.id] != nil }.count
+                        let width = (geometry.size.width - gaps) * CGFloat(people.count) / CGFloat(max(batch.count, 1))
+                        Capsule()
+                            .fill(color(pile).opacity(0.25))
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(color(pile)).frame(width: width * CGFloat(done) / CGFloat(people.count))
+                            }
+                            .frame(width: width)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Photo \(index + 1) of \(candidate.stills.count) of \(candidate.name)")
-                    .accessibilityHint("Opens the full profile")
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: candidate.stills.count > 1 ? .always : .never))
-        }
-    }
-
-    /// The name on glass. It opens the full profile, like the photos.
-    private var plate: some View {
-        Button(action: open) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(candidate.nameAndAge)
-                        .font(.title2.weight(.semibold))
-                    Text(candidate.details).font(.subheadline)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.headline)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-        .padding(10)
-        // Above the page dots, which sit at the bottom of the photos.
-        .padding(.bottom, candidate.stills.count > 1 ? 24 : 0)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the full profile")
-        .accessibilityAddTraits(.isButton)
-    }
-
-    private func superLike(_ item: PaidItem) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Super Like proposed", systemImage: "star")
-                .font(.headline)
-            if !item.reason.isEmpty {
-                Text(item.reason).foregroundStyle(.secondaryText)
-            }
-            Text("It spends a Super Like your account holds.")
-                .font(.subheadline)
-                .fontDesign(.serif)
+            .frame(height: 5)
+            Text(caption(counts))
+                .font(.footnote)
                 .foregroundStyle(.secondaryText)
-            AdaptiveStack(spacing: 8) {
-                Button("Not now") { reply(approve: false) }
-                    .buttonStyle(.secondaryCapsule)
-                Button("Super Like", systemImage: "star") { reply(approve: true) }
-                    .buttonStyle(.secondaryCapsule)
-            }
-            .disabled(answering)
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 18))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(caption(counts))
+        .animation(.snappy, value: decided)
     }
 
-    private func reply(approve: Bool) {
-        answering = true
-        Task {
-            await answer(candidate, approve)
-            answering = false
-        }
-    }
-}
-
-/// Pass and Like as two capsules. The suggested one is filled: preselected, and the other is the override.
-private struct SwipeButtons: View {
-    let suggestion: Swipe
-    let decide: (Swipe) -> Void
-
-    var body: some View {
-        AdaptiveStack(spacing: 8) {
-            button(.pass, systemImage: "xmark")
-            button(.like, systemImage: "heart")
+    private func color(_ pile: SwipeSuggestion) -> Color {
+        switch pile {
+        case .like: .primary
+        case .pass: .secondaryText
+        case .unsure: DeckCard.unsure
         }
     }
 
-    @ViewBuilder private func button(_ swipe: Swipe, systemImage: String) -> some View {
-        let button = Button(swipe.title, systemImage: systemImage) { decide(swipe) }
-        if swipe == suggestion {
-            button.buttonStyle(.primaryCapsule).accessibilityHint("Suggested by AI")
-        } else {
-            button.buttonStyle(.secondaryCapsule)
-        }
+    private func caption(_ counts: [[SwipeCandidate]]) -> String {
+        let (likes, passes, unsure) = (counts[0].count, counts[1].count, counts[2].count)
+        var line = "\(decided.count) of \(batch.count) · Goodhour would like \(likes), pass \(passes)"
+        if unsure > 0 { line += ", and asks about \(unsure)" }
+        return line
     }
 }
 
-/// The list: a candidate as a row with the face, the AI's suggestion and its reason, and Pass and Like with the
-/// suggestion preselected.
-private struct CandidateRow: View {
-    let candidate: SwipeCandidate
-    /// Opens the full profile: the face and name.
-    let open: () -> Void
-    let decide: (Swipe) -> Void
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Avatar(name: candidate.name, photo: candidate.stills.first)
-                .onTapGesture(perform: open)
-            VStack(alignment: .leading, spacing: 6) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(candidate.nameAndAge).font(.headline)
-                    Text(candidate.details).font(.subheadline).foregroundStyle(.secondaryText)
-                }
-                .contentShape(.rect)
-                // A tap gesture, not a Button: a Button in a List row takes the whole row, Pass and Like included.
-                .onTapGesture(perform: open)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Opens the full profile")
-                .accessibilityAction { open() }
-                VStack(alignment: .leading, spacing: 2) {
-                    AIMarker(.suggests)
-                    Text("\(Text(candidate.suggestion.title).bold()). \(candidate.reason)")
-                        .font(.subheadline)
-                }
-                if candidate.paidItem != nil {
-                    Label("Super Like proposed: answer it in Review", systemImage: "star")
-                        .font(.subheadline)
-                }
-                SwipeButtons(suggestion: candidate.suggestion, decide: decide)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-}

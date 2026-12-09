@@ -12,7 +12,7 @@ struct MatchProfileView: View {
         /// None: opened from the chat.
         case none
         /// Pass and Like, the suggested one filled (Swipe). Each closes the profile first.
-        case swipe(suggested: Swipe, answer: (Swipe) -> Void)
+        case swipe(suggested: Swipe?, answer: (Swipe) -> Void)
         /// Open the chat (Review). As a sheet it closes the profile first; inline, the chat goes on top of it.
         case reply(() -> Void)
     }
@@ -111,7 +111,7 @@ struct MatchProfileView: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let suggestion = person.suggestion {
                     AIMarker(.suggests)
-                    Text("\(Text(suggestion.swipe.title).bold()). \(suggestion.reason)")
+                    Text("\(Text(suggestion.title).bold()). \(suggestion.reason)")
                 }
                 if !read.isEmpty {
                     Text("Goodhour's read").font(.headline)
@@ -188,7 +188,7 @@ extension MatchProfileView {
         var prompts: [MatchProfile.Prompt]
         /// What the chips show: where they live, work and studied, then the app's own facts.
         var facts: [String]
-        var suggestion: (swipe: Swipe, reason: String)?
+        var suggestion: (title: String, reason: String)?
         /// For the match read; nil for a swipe candidate.
         var cardID: Int?
 
@@ -215,7 +215,7 @@ extension MatchProfileView {
             bio = candidate.bio
             prompts = profile.prompts ?? []
             facts = [profile.city, profile.school].compactMap(\.self) + (profile.facts ?? [])
-            suggestion = (candidate.suggestion, candidate.reason)
+            suggestion = (candidate.suggestion.title, [candidate.reason, candidate.question].compactMap(\.self).joined(separator: " "))
         }
 
         private static func subtitle(distanceMi: Int?, job: String?, app: String) -> String {

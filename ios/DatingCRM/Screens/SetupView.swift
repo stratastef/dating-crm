@@ -248,7 +248,7 @@ private struct SetupPageView: View {
                 ? "Thanks. I'll learn most from the chats that led somewhere."
                 : "Now, how much should I do without asking?"
         case .swipeLayout:
-            "Two ways to go through profiles. Pick the one that feels easier."
+            "I sort every profile first. Do you want to swipe through my calls, or check them all at once?"
         case .datingApps:
             "Connect your dating app so I can sync your matches and send from here."
         case .calendar:
@@ -305,11 +305,8 @@ private struct SetupPageView: View {
         case .voice: VoiceStep(model: model)
         case .autonomy: AutonomyStep(model: model)
         case .swipeLayout:
-            ForEach(SwipeLayout.allCases) { layout in
-                ChoiceRow(title: layout.title, detail: layout.summary, selected: model.shownLayout == layout) {
-                    Task { await model.chooseLayout(layout) }
-                }
-                if layout != SwipeLayout.allCases.last { Divider() }
+            SwipeStyleChoice(selected: model.shownLayout) { layout in
+                Task { await model.chooseLayout(layout) }
             }
         case .datingApps: DatingAppsStep(model: model)
         case .calendar: CalendarStep(model: model)

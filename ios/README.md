@@ -125,7 +125,7 @@ Not built: connector alerts have no screen.
 
 ## Swipe copilot
 
-The Swipe tab shows `SwipeView`: the profiles from `GET /swipes`, each with the server's suggestion and its reason. "Find profiles" asks the server for new ones from Tinder. The user taps Like or Pass on every profile; the suggested one is bold. When the server could not reach the dating app, the swipe is saved and a line asks the user to swipe there by hand. Photos load straight from the dating app's image server.
+The Swipe tab shows `SwipeView` in the style the user chose (ADR 0004): `SwipeDeck` (Goodhour deals one card at a time, drag right to like and left to pass) or `SwipeSorted` (a grid of Goodhour's likes to untick, its passes and its "not sure" questions, sent with a hold). "Find profiles" asks the server for new ones from Tinder. When the server could not reach the dating app, the swipe is saved and a line asks the user to swipe there by hand. Photos load straight from the dating app's image server.
 
 ## Call the API
 
