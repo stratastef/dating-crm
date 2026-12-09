@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from app import calendar, handover, moments, tombstones
 from app.auth import CurrentUser, Db
 from app.autopilot import autopilot_allowed
-from app.card_lookup import is_video, own_card
+from app.card_lookup import is_video, moved_to, own_card
 from app.drafts import DRAFT_COLUMNS, PLANNED, SCHEDULED, Draft, present
 from app.jobs import enqueue, handler
 from app.review import is_hot_lead
@@ -27,7 +27,7 @@ Stage = Literal["matched", "chatting", "number_swapped", "date_set", "dated", "s
 CARD_COLUMNS = (
     "id, app, external_id, name, stage, stage_changed_at, notes, next_action, due_date, created_at,"
     " stalled_at IS NOT NULL AS stalled, date_rating, date_note, handover, handover_suggestions,"
-    " led_to_date, ai_disclosed, topic, profile"
+    " led_to_date, ai_disclosed, topic, profile, stage_dates"
 )
 
 # Only cards in these stages can be Stalled. Stalled is a flag (`cards.stalled_at`), not a stage.
@@ -97,6 +97,9 @@ class Card(BaseModel):
     name: str
     stage: str
     stage_changed_at: datetime
+    # When the card last moved into each stage it has been in, by stage name. Filled from `created_at` (Matched)
+    # and `stage_changed_at` (the current stage) where no move was recorded, as on cards from before the record.
+    stage_dates: dict[str, datetime]
     notes: str
     next_action: str | None
     due_date: date | None
@@ -193,6 +196,7 @@ def summarize(db: Connection, user_id: int, cards: Sequence[Row]) -> list[Card]:
     summaries = [
         {
             **card._mapping,
+            "stage_dates": _stage_dates(card),
             "last_message": last_messages.get(card.id),
             "hot": is_hot_lead(db, user_id, card.id),
             "pending_draft": next((draft for draft in drafts.get(card.id, []) if draft.status == "pending"), None),
@@ -208,6 +212,14 @@ def summarize(db: Connection, user_id: int, cards: Sequence[Row]) -> list[Card]:
 
     place(db, user_id, summaries)
     return [Card.model_validate(summary) for summary in summaries]
+
+
+def _stage_dates(card: Row) -> dict[str, datetime]:
+    """The card's `stage_dates`, with Matched and the current stage filled in when no move into them was recorded."""
+    dates = {stage: datetime.fromisoformat(at) for stage, at in (card.stage_dates or {}).items()}
+    dates.setdefault("matched", card.created_at)
+    dates.setdefault(card.stage, card.stage_changed_at)
+    return dates
 
 
 class NewCard(BaseModel):
@@ -331,7 +343,7 @@ def upsert_message(
     if stored:
         db.execute(
             text(
-                "UPDATE cards SET stage = 'chatting', stage_changed_at = now()"
+                f"UPDATE cards SET stage = 'chatting', stage_changed_at = now(), {moved_to('chatting')}"
                 " WHERE id = :card_id AND user_id = :user_id AND stage = 'matched'"
             ),
             {"card_id": card_id, "user_id": user_id},
@@ -382,6 +394,10 @@ def update_card(card_id: int, changes: CardChanges, user: CurrentUser, db: Db):
     if "stage" in fields:
         # The right-hand side sees the old row, so the time moves only when the stage does.
         assignments.append("stage_changed_at = CASE WHEN stage <> :stage THEN now() ELSE stage_changed_at END")
+        assignments.append(
+            "stage_dates = CASE WHEN stage <> :stage"
+            " THEN stage_dates || jsonb_build_object(CAST(:stage AS text), now()) ELSE stage_dates END"
+        )
         # Archiving, or any move out of the stallable stages, ends Stalled.
         assignments.append(f"stalled_at = CASE WHEN :stage IN {_STALLABLE} THEN stalled_at END")
     if fields.get("date_rating") is not None:

@@ -127,13 +127,28 @@ class DraftReply(BaseModel):
     persona_confidence: float = 0  # 0 to 1: a switch or a suggestion needs `personas.SURE`
 
 
+# What a draft the user asks for from the card's Next up card is for (`POST /cards/{id}/drafts` with `aim`). The app
+# sends a name, never text, so the prompt gets only these sentences.
+AIMS = {
+    "confirm_date": "The date is set: write a short, warm message confirming it, naming the plan if the notes or"
+    " the conversation say it.",
+    "second_date": "The date went well: write a message that says so and asks for a second date, building on"
+    " something from the date if the user said how it went.",
+}
+
+
+class DraftAsk(BaseModel):
+    aim: Literal["confirm_date", "second_date"] | None = None
+
+
 @router.post("/cards/{card_id}/drafts", response_model=Draft, status_code=201)
-def write_draft(card_id: int, user: CurrentUser, db: Db):
-    """Write a draft for the card and store it: an opener when the card has no messages, a reply otherwise."""
+def write_draft(card_id: int, user: CurrentUser, db: Db, ask: DraftAsk | None = None):
+    """Write a draft for the card and store it: an opener when the card has no messages, a reply otherwise. With an
+    `aim`, the draft is for that purpose (`AIMS`)."""
     from app.review import notify_if_hot  # imported here: app.review imports this module for `Draft`
 
     try:
-        draft, name = draft_for(db, user.id, card_id)
+        draft, name = draft_for(db, user.id, card_id, rule=AIMS[ask.aim] if ask and ask.aim else "")
     except CannotDraft as error:
         raise HTTPException(status_code=error.status, detail=str(error))
     notify_if_hot(db, user.id, card_id, name)
@@ -243,7 +258,7 @@ def draft_for(
     offer = offer and _asked_for_a_time(db, user_id, card_id)
     if offer:
         rule = f"{rule} {_TIME_RULE}".strip()
-    card = find_card(db, user_id, card_id, "app, name, notes, profile")
+    card = find_card(db, user_id, card_id, "app, name, notes, profile, date_note")
     if not card:
         raise CannotDraft(404, "card not found")
     their_profile = profile_lines(card.profile)
@@ -283,7 +298,9 @@ def draft_for(
                 if variant.moments
                 else []
             ),
-            f"<match>\napp: {card.app}\nname: {card.name}\nnotes: {card.notes}\n</match>",
+            f"<match>\napp: {card.app}\nname: {card.name}\nnotes: {card.notes}\n"
+            + (f"how the date went, in the user's words: {card.date_note}\n" if card.date_note else "")
+            + "</match>",
             "<match_profile>",
             *their_profile,
             "</match_profile>",
