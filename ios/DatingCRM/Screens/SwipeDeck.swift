@@ -43,7 +43,7 @@ struct SwipeDeck: View {
                     let resting = flown == nil && !top
                     DeckCard(
                         candidate: candidate, open: top ? opener(candidate) : nil,
-                        dragged: stamp(flown: flown, top: top), bottomInset: 64)
+                        dragged: stamp(flown: flown, top: top), bottomInset: (streak ?? 0) >= 3 ? 98 : 64)
                         // The next card rises as the top one is dragged away, so it is in place when it lands.
                         .scaleEffect(resting ? 0.95 + 0.05 * rise : 1)
                         .opacity(resting ? 0.55 + 0.45 * rise : 1)
