@@ -112,10 +112,15 @@ private struct CarouselPage: View {
         .padding(.top, 24)
     }
 
+    @Environment(\.welcomeHandoff) private var handoff
+
     @ViewBuilder private var art: some View {
         switch page.art {
         case .mark:
+            // The welcome's mark glides into this one: report where it is, and stay hidden until it has landed.
             HourMark().frame(width: 96, height: 96)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { handoff?.target = $0 }
+                .opacity(handoff.map { $0.landed } ?? true ? 1 : 0)
         case .review:
             ArtCard {
                 Text("Mia, 29").font(.headline)

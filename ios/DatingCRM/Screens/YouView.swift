@@ -289,11 +289,13 @@ struct ReplayOnboarding: View {
     let finish: () -> Void
     @State private var welcome = true
     @State private var intro = true
+    @State private var handoff = WelcomeHandoff()
 
     var body: some View {
         ZStack {
             if intro {
                 WelcomeCarousel { withAnimation(.easeInOut(duration: 0.35)) { intro = false } }
+                    .environment(\.welcomeHandoff, welcome ? handoff : nil)
                     .transition(.opacity)
             } else {
                 SetupView(client: client, firstRun: true, finish: finish)
@@ -304,7 +306,7 @@ struct ReplayOnboarding: View {
         .environment(\.tourHeld, welcome)
         .overlay {
             if welcome {
-                Welcome(newAccount: true) {
+                Welcome(newAccount: true, handoff: handoff) {
                     withAnimation(.easeInOut(duration: 0.3)) { welcome = false }
                 }
                 .transition(.opacity)
