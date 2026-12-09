@@ -69,6 +69,12 @@ struct SignInView: View {
     /// The step the panel shows.
     private var step: Field { codeSent ? .code : asksInvite ? .invite : .number }
 
+    /// The panel's gap above the keyboard. The letter keyboard (the invite code) draws about 7 pt above the edge it
+    /// reports to the safe area, where the number pads draw at it (measured in the iOS 26 simulator: 7 pt on the
+    /// number and code steps, 0.3 pt on the invite step with the same padding), so the invite step pads that much
+    /// more and every step shows the same 7 to 8 pt.
+    private var keyboardGap: CGFloat { step == .invite && focus == .invite ? 15 : 8 }
+
     private var panelShown: Bool { arrived.contains(lastLine) || motionReduced }
 
     var body: some View {
@@ -104,7 +110,7 @@ struct SignInView: View {
                     .frame(maxWidth: column)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 12)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, keyboardGap)
                     .opacity(panelShown ? 1 : 0)
                     .offset(y: panelShown || motionReduced ? 0 : 24)
                     .allowsHitTesting(panelShown)
