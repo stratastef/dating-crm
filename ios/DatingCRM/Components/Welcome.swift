@@ -21,8 +21,11 @@ struct Welcome: View {
     @State private var dot = 0.0
     @State private var landed = false
     @State private var words = false
-    /// The mark's own frame, and where it is gliding to once the welcome hands over.
+    /// The mark's own frame, kept up to date but never read by `body`: the glide moves the mark, which moves this
+    /// frame, so a `body` that read it would loop forever (the hang that froze the welcome on the phone).
     @State private var frame: CGRect = .zero
+    /// The mark's frame when it started to leave, fixed for the glide.
+    @State private var origin: CGRect?
     @State private var leaving = false
 
     /// The mark's width, ring edge to ring edge: the splash's (120 pt on the 512 grid), so the two match.
@@ -94,19 +97,20 @@ struct Welcome: View {
 
     /// How far and how much the mark moves to sit on the handoff's target: nothing until it leaves.
     private var glide: (scale: CGFloat, offset: CGSize) {
-        guard leaving, let target = handoff?.target, frame.width > 0 else { return (1, .zero) }
-        return (target.width / frame.width, CGSize(width: target.midX - frame.midX, height: target.midY - frame.midY))
+        guard leaving, let target = handoff?.target, let origin, origin.width > 0 else { return (1, .zero) }
+        return (target.width / origin.width, CGSize(width: target.midX - origin.midX, height: target.midY - origin.midY))
     }
 
     /// Ends the welcome. With a target and motion on, the mark glides onto it as the page and greeting fade, then the
     /// mark underneath shows in the same place and the welcome goes; otherwise it just goes.
     private func leave() async {
         guard !leaving else { return }
-        guard let handoff, handoff.target != nil, !motionReduced else {
+        guard let handoff, handoff.target != nil, frame.width > 0, !motionReduced else {
             handoff?.landed = true
             finish()
             return
         }
+        origin = frame
         withAnimation(.spring(duration: Self.glideDuration, bounce: 0.15)) { leaving = true }
         try? await Task.sleep(for: .seconds(Self.glideDuration))
         handoff.landed = true
