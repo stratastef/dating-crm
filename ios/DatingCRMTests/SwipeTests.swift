@@ -91,6 +91,10 @@ struct SwipeTests {
         #expect(SwipeSorted.sendTitle([(eve, .like), (eve, .like), (eve, .pass)]) == "Hold to send 2 likes and 1 pass")
         #expect(SwipeView.toastText([(eve, .like), (eve, .pass), (eve, .pass)]) == "Sending 1 like and 2 passes")
         #expect(SwipeView.toastText([(eve, .pass)]) == "Passed on Eve")
+        #expect(SwipeView.unreachedText([(name: "Eli", app: "bumble"), (name: "Tess", app: "hinge")])
+            == "Bumble couldn't be reached for Eli, Hinge for Tess. Saved here: swipe them there by hand.")
+        #expect(SwipeView.unreachedText([(name: "Cleo", app: "tinder")])
+            == "Tinder couldn't be reached for Cleo. Saved here: swipe Cleo there by hand.")
         #expect(SwipeView.summaryLine(likes: 8, passes: 6) == "8 likes and 6 passes sent.")
     }
 

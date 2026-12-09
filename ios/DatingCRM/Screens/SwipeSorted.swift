@@ -9,6 +9,8 @@ struct SwipeSorted: View {
     let candidates: [SwipeCandidate]
     let open: (SwipeCandidate) -> Void
     let send: ([(candidate: SwipeCandidate, swipe: Swipe)]) -> Void
+    /// "13 likes and 5 passes sent." after a send that left "not sure" ones waiting. Nil before any send.
+    var sentLine: String?
 
     /// The user's own answers, by candidate, kept only where they differ from Goodhour's call.
     @State private var choices: [Int: Swipe] = [:]
@@ -24,6 +26,10 @@ struct SwipeSorted: View {
 
     private var likes: [SwipeCandidate] { candidates.filter { $0.suggestion == .like } }
     private var passes: [SwipeCandidate] { candidates.filter { $0.suggestion == .pass } }
+    /// The Passes rows: Goodhour's passes, then the likes the user turned into passes.
+    private var passRowsPeople: [SwipeCandidate] {
+        passes + likes.filter { choices[$0.id] == .pass }
+    }
     private var unsure: [SwipeCandidate] { candidates.filter { $0.suggestion == .unsure } }
 
     /// The swipe a candidate gets on send: the user's answer, else Goodhour's call. Nil for an unanswered "not sure".
@@ -41,17 +47,24 @@ struct SwipeSorted: View {
                 lead
                 if !likes.isEmpty { likesGrid }
                 if !unsure.isEmpty { unsureRows }
-                if !passes.isEmpty { passRows }
+                if !passRowsPeople.isEmpty { passRows }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
+        // Rows fade out under the title instead of being cut off.
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                Color.black
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
         .safeAreaBar(edge: .bottom) {
             if !outgoing.isEmpty {
                 HoldToSend(title: Self.sendTitle(outgoing)) {
-                    let sent = outgoing
+                    send(outgoing)
                     choices = [:]
-                    send(sent)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -68,6 +81,13 @@ struct SwipeSorted: View {
     /// One serif sentence: the count, then Goodhour's split in a quieter voice.
     private var lead: some View {
         let count = candidates.count
+        if let sentLine, likes.isEmpty, passes.isEmpty {
+            return (Text("\(sentLine) ").font(.system(size: 22, weight: .semibold, design: .serif))
+                + Text("\(count) still \(count == 1 ? "needs" : "need") you.")
+                .font(.system(size: 16, design: .serif))
+                .foregroundStyle(.secondaryText))
+                .fixedSize(horizontal: false, vertical: true)
+        }
         return (Text("\(count) new \(count == 1 ? "profile" : "profiles"). ")
             .font(.system(size: 22, weight: .semibold, design: .serif))
             + Text(Self.leadLine(likes: likes.count, passes: passes.count, unsure: unsure.count))
@@ -206,13 +226,17 @@ struct SwipeSorted: View {
             HStack(spacing: 8) {
                 Image(systemName: "xmark").foregroundStyle(.secondaryText)
                 Text("Passes").font(.headline)
-                Text("\(passes.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondaryText)
+                Text("\(passRowsPeople.count(where: { choice($0) == .pass }))")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondaryText)
+                    .contentTransition(.numericText())
             }
-            ForEach(passes) { candidate in
+            ForEach(passRowsPeople) { candidate in
                 Button {
                     flip(candidate)
                 } label: {
-                    row(candidate, detail: candidate.reason, answer: choices[candidate.id], dashed: false)
+                    row(candidate, detail: candidate.reason,
+                        answer: candidate.suggestion == .like ? nil : choices[candidate.id], dashed: false)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Likes them instead.")
@@ -288,7 +312,7 @@ private struct CheckDeck: View {
                     .fontDesign(.serif)
                 }
             }
-            .navigationTitle(title)
+            .navigationTitle(index < people.count ? "\(title) · \(index + 1) of \(people.count)" : title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if index < people.count {
@@ -311,6 +335,8 @@ struct HoldToSend: View {
     @State private var progress = 0.0
     @State private var holding = false
     @State private var hint = false
+    /// The hold reached the end and sent: letting go then is not an early release.
+    @State private var completed = false
     @State private var haptic: Haptic?
 
     private static let duration = 0.9
@@ -324,6 +350,7 @@ struct HoldToSend: View {
                 .environment(\.colorScheme, .light)
             Text(hint && !holding ? "Keep holding to send" : title)
                 .font(.headline)
+                .contentTransition(.numericText())
         }
         .foregroundStyle(.black)
         .frame(maxWidth: .infinity, minHeight: 56)
@@ -339,6 +366,7 @@ struct HoldToSend: View {
         .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
         .contentShape(.capsule)
         .onLongPressGesture(minimumDuration: Self.duration) {
+            completed = true
             holding = false
             haptic = Haptic(.thud)
             progress = 0
@@ -346,9 +374,11 @@ struct HoldToSend: View {
         } onPressingChanged: { pressing in
             holding = pressing
             if pressing {
+                completed = false
                 withAnimation(.linear(duration: Self.duration)) { progress = 1 }
                 rampUp()
-            } else if progress < 1 {
+            } else if !completed {
+                // Not `progress < 1`: progress is already 1, the target of the fill, from the first moment.
                 hint = true
                 withAnimation(.easeOut(duration: 0.2)) { progress = 0 }
             }

@@ -32,6 +32,10 @@ struct SwipeView: View {
     @State private var streak = 0
     /// A batch just sent from the sorted grid: its faces fly into the ring while Undo is on offer.
     @State private var sending: [SwipeCandidate]?
+    /// Which send the sending screen belongs to, so only its own timer takes it down.
+    @State private var sendingID: UUID?
+    /// What the last grid send sent, for the grid's lead while "not sure" ones still wait.
+    @State private var sentLine: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -43,14 +47,14 @@ struct SwipeView: View {
                     off
                 } else if let sending {
                     SendingView(faces: sending)
-                        .transition(.asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.25).delay(0.3)),
-                                                removal: .opacity))
+                        .background(Color(uiColor: .systemBackground))
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 } else if loaded && candidates.isEmpty {
                     finished
                 } else if layout == .sorted {
                     VStack(alignment: .leading, spacing: 0) {
                         messages.padding(.horizontal, 16)
-                        SwipeSorted(candidates: candidates, open: { profile = $0 }, send: decide)
+                        SwipeSorted(candidates: candidates, open: { profile = $0 }, send: decide, sentLine: sentLine)
                     }
                 } else {
                     deck
@@ -336,6 +340,7 @@ struct SwipeView: View {
             if !fresh.allSatisfy({ known.contains($0.id) }) {
                 batch = fresh
                 decided = [:]
+                sentLine = nil
                 streak = 0
             }
             candidates = fresh
@@ -352,21 +357,30 @@ struct SwipeView: View {
         let ids = Set(decisions.map(\.candidate.id))
         notice = nil
         haptic = Haptic(decisions.contains { $0.swipe == .like } ? .press : .tap)
+        // A batch from the sorted grid: the sending screen takes over in the same frame, before anything under it
+        // changes, so neither the old rows nor the summary show through. Its liked faces fly into the ring while
+        // Undo is on offer.
+        let likedFaces = decisions.filter { $0.swipe == .like }.map(\.candidate)
+        if decisions.count > 1, !likedFaces.isEmpty {
+            let id = UUID()
+            sendingID = id
+            sentLine = Self.summaryLine(
+                likes: likedFaces.count, passes: decisions.count - likedFaces.count)
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { sending = likedFaces }
+            Task {
+                try? await Task.sleep(for: .seconds(5))
+                guard sendingID == id else { return }
+                withAnimation(.easeInOut(duration: 0.35)) { sending = nil }
+            }
+        }
         withAnimation(.snappy) { candidates.removeAll { ids.contains($0.id) } }
         held.formUnion(ids)
         for (candidate, swipe) in decisions { decided[candidate.id] = swipe }
         let streakBefore = streak
         if decisions.count == 1, let first = decisions.first {
             streak = first.candidate.suggestion.swipe == first.swipe ? streak + 1 : 0
-        }
-        // A batch from the sorted grid: its liked faces fly into the ring while Undo is on offer.
-        let likedFaces = decisions.filter { $0.swipe == .like }.map(\.candidate)
-        if decisions.count > 1, !likedFaces.isEmpty {
-            withAnimation(.easeOut(duration: 0.25)) { sending = likedFaces }
-            Task {
-                try? await Task.sleep(for: .seconds(5))
-                withAnimation(.snappy) { sending = nil }
-            }
         }
         let swipes = Held { await self.send(decisions) }
         toast = Toast(text: Self.toastText(decisions)) {
@@ -382,8 +396,8 @@ struct SwipeView: View {
     private func send(_ decisions: [(candidate: SwipeCandidate, swipe: Swipe)]) async {
         var unreached: [SwipeCandidate] = []
         defer {
-            if let first = unreached.first {
-                let text = Self.unreachedText(unreached.map(\.name), app: first.app)
+            if !unreached.isEmpty {
+                let text = Self.unreachedText(unreached.map { (name: $0.name, app: $0.app) })
                 notice = text
                 Task {
                     try? await Task.sleep(for: .seconds(6))
@@ -435,15 +449,22 @@ struct SwipeView: View {
         }
     }
 
-    /// "Tinder couldn't be reached for Cleo and 19 others. Saved here: swipe them there by hand."
-    static func unreachedText(_ names: [String], app: String) -> String {
-        let who = switch names.count {
-        case 1: names[0]
-        case 2: "\(names[0]) and \(names[1])"
-        default: "\(names[0]) and \(names.count - 1) others"
+    /// "Tinder couldn't be reached for Cleo and 19 others. Saved here: swipe them there by hand.", or per app for a
+    /// mixed batch: "Bumble couldn't be reached for Eli, Hinge for Tess. Saved here: …".
+    static func unreachedText(_ people: [(name: String, app: String)]) -> String {
+        var apps: [String] = []
+        for person in people where !apps.contains(person.app) { apps.append(person.app) }
+        let parts = apps.enumerated().map { index, app in
+            let names = people.filter { $0.app == app }.map(\.name)
+            let who = switch names.count {
+            case 1: names[0]
+            case 2: "\(names[0]) and \(names[1])"
+            default: "\(names[0]) and \(names.count - 1) others"
+            }
+            return index == 0 ? "\(app.capitalized) couldn't be reached for \(who)" : "\(app.capitalized) for \(who)"
         }
-        let them = names.count == 1 ? names[0] : "them"
-        return "\(app.capitalized) couldn't be reached for \(who). Saved here: swipe \(them) there by hand."
+        let them = people.count == 1 ? people[0].name : "them"
+        return parts.joined(separator: ", ") + ". Saved here: swipe \(them) there by hand."
     }
 
     static func toastText(_ decisions: [(candidate: SwipeCandidate, swipe: Swipe)]) -> String {
