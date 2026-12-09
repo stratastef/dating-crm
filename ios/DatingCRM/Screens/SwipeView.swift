@@ -6,14 +6,24 @@ import SwiftUI
 /// Undo leaves nothing on the dating app. In the deck, Undo is a pill in the header (with a draining ring), so the card runs to the tab bar; grid batches keep the toast. With swiping Off, the tab says how to turn it on.
 struct SwipeView: View {
     let client: APIClient
+    /// Holds the level, layout and candidates (`SwipeTab`), prefetched at launch, so the tab opens with them.
+    let cache: TabCache
 
     // shortcut: Tinder is the only app with a connector. Add a picker when a second one can swipe.
     private let app = "tinder"
 
-    @State private var candidates: [SwipeCandidate] = []
-    @State private var layout: SwipeLayout?
-    @State private var swiping: AutonomyLevel?
-    @State private var loaded = false
+    private var swiping: AutonomyLevel? { cache.swipe?.swiping }
+    private var layout: SwipeLayout? {
+        get { cache.swipe?.layout }
+        nonmutating set { cache.swipe?.layout = newValue }
+    }
+    private var candidates: [SwipeCandidate] {
+        get { cache.swipe?.candidates ?? [] }
+        nonmutating set { cache.swipe?.candidates = newValue }
+    }
+    /// A load has come back, or failed: the empty state shows.
+    @State private var attempted = false
+    private var loaded: Bool { cache.swipe != nil || attempted }
     @State private var busy = false
     @State private var error: String?
     @State private var notice: String?
@@ -355,11 +365,13 @@ struct SwipeView: View {
         Task { await load { try await client.suggestSwipes(app: app) } }
     }
 
+    /// Level, layout and candidates in one step (`SwipeTab`), so the screen never shows a new layout with old
+    /// candidates.
     private func refresh() async {
         await load {
-            swiping = try await client.autonomy()["swipe"] ?? .off
-            layout = try await client.swipeLayout()
-            return try await client.swipes()
+            let tab = try await SwipeTab.load(client)
+            cache.swipe = SwipeTab(swiping: tab.swiping, layout: tab.layout, candidates: candidates)
+            return tab.candidates
         }
     }
 
@@ -367,6 +379,7 @@ struct SwipeView: View {
         busy = true
         do {
             let fresh = try await fetch().filter { !held.contains($0.id) }
+            if cache.swipe == nil { cache.swipe = try await SwipeTab.load(client) }
             // Profiles the batch has not seen make a new batch; a reload of the same ones keeps the progress.
             let known = Set(batch.map(\.id))
             if !fresh.allSatisfy({ known.contains($0.id) }) {
@@ -378,10 +391,12 @@ struct SwipeView: View {
             candidates = fresh
             error = nil
         } catch {
-            self.error = "Couldn't load the profiles. Tap to try again."
+            if !Task.isCancelled {  // a tab switch mid-load keeps what shows; the next visit loads again
+                self.error = "Couldn't load the profiles. Tap to try again."
+            }
         }
         busy = false
-        loaded = true
+        attempted = true
     }
 
     /// Takes the candidates off the screen now and sends the swipes when the toast is gone, unless Undo comes first.

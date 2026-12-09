@@ -56,6 +56,9 @@ struct Card: Codable, Identifiable, Hashable {
 
     // The card summary: what a row shows, sent with every card so the app makes no other call.
     var stageChangedAt: Date?
+    /// When the card last moved into each stage it has been in, by the server's stage name. Nil from an older server.
+    /// Read it with `reached(_:)`.
+    var stageDates: [String: Date]?
     /// When the card was made: when the match synced, or when the user added it.
     var createdAt: Date?
     /// No message from either side for the user's set number of days. A flag, not a stage.
@@ -93,6 +96,12 @@ struct Card: Codable, Identifiable, Hashable {
 
     /// True when the card is in Dated and has no rating yet: the app then asks for one.
     var needsDateRating: Bool { stage == .dated && dateRating == nil }
+
+    /// When the card last moved into `stage`, if it has been there. The decoder's snake-case strategy also rewrites
+    /// dictionary keys ("date_set" arrives as "dateSet"), so both spellings are looked up.
+    func reached(_ stage: Stage) -> Date? {
+        stageDates?[stage.rawValue] ?? stageDates?["\(stage)"]
+    }
 
     /// The row's time: the last message, or the last stage change when there are no messages.
     var lastActivity: Date? { lastMessage?.sentAt ?? stageChangedAt }

@@ -82,9 +82,11 @@ struct APIClient {
         try await send("PATCH", "cards/\(card.id)", body: Self.encoder.encode(CardChanges(card: card)))
     }
 
-    /// Has Claude write a draft for the card: an opener when it has no messages, a reply otherwise.
-    func writeDraft(cardID: Int) async throws -> Draft {
-        try await send("POST", "cards/\(cardID)/drafts")
+    /// Has Claude write a draft for the card: an opener when it has no messages, a reply otherwise. With `aim`, a
+    /// draft for that purpose, asked for from the card's Next up card.
+    func writeDraft(cardID: Int, aim: DraftAim? = nil) async throws -> Draft {
+        guard let aim else { return try await send("POST", "cards/\(cardID)/drafts") }
+        return try await send("POST", "cards/\(cardID)/drafts", body: Self.encoder.encode(["aim": aim.rawValue]))
     }
 
     /// Stores the user's version of a draft. The server keeps Claude's original next to it.
@@ -587,6 +589,12 @@ struct APIClient {
         encoder.dateEncodingStrategy = .formatted(dayFormat)
         return encoder
     }()
+}
+
+/// What a draft asked for from the Next up card is for; the server words the task (`AIMS` in app/drafts.py).
+enum DraftAim: String {
+    case confirmDate = "confirm_date"
+    case secondDate = "second_date"
 }
 
 private struct Rewrite: Encodable {

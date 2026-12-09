@@ -21,6 +21,8 @@ struct SetupView: View {
     @State private var pages: [SetupPage]?
     @State private var index = 0
     @State private var forward = true
+    /// Taps so far, anywhere on setup: each drifts the glow behind the panel to its next pose.
+    @State private var taps = 0
     @State private var loadError: String?
     @Environment(\.motionReduced) private var motionReducedAbove
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,7 +46,7 @@ struct SetupView: View {
     var body: some View {
         ZStack {
             Color(uiColor: .systemBackground).ignoresSafeArea()
-            SetupGlow()
+            SetupGlow(step: taps)
             if let page {
                 VStack(spacing: 0) {
                     topBar(page)
@@ -76,6 +78,8 @@ struct SetupView: View {
                 ProgressView()
             }
         }
+        // Every tap (a choice, Continue, Skip, Back) moves the glow; alongside the tap, never instead of it.
+        .simultaneousGesture(TapGesture().onEnded { taps += 1 })
         // The app's root look, which setup is shown outside of.
         .tint(.primary)
         .modifier(MotionReducedReader())

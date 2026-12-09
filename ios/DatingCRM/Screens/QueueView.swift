@@ -20,9 +20,10 @@ struct QueueView: View {
     @State private var scrolled = false
     private static let top = "top"
 
-    init(client: APIClient) {
+    /// `review` is the queue `TabCache` prefetched at launch, so the tab opens with it.
+    init(client: APIClient, review: ReviewQueue) {
         self.client = client
-        _review = State(initialValue: ReviewQueue(client: client))
+        _review = State(initialValue: review)
     }
 
     var body: some View {
