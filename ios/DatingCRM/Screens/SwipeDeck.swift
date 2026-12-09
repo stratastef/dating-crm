@@ -69,7 +69,7 @@ struct SwipeDeck: View {
                         .padding(.vertical, 5)
                         .background(.ultraThinMaterial, in: .capsule)
                         .background(Color.speaking.opacity(0.3), in: .capsule)
-                        .offset(y: 13)
+                        .offset(y: 4)
                         .transition(.scale.combined(with: .opacity))
                         .accessibilityHidden(true)
                 }
@@ -180,8 +180,9 @@ struct SwipeDeck: View {
             }
             .onEnded { value in
                 let width = value.translation.width, height = value.translation.height
-                let flicked = abs(value.velocity.width) > Self.flick && abs(width) > 24
-                    && (value.velocity.width > 0) == (width > 0)
+                // Velocity, or where the gesture says the finger was heading: either catches a short flick.
+                let fast = abs(value.velocity.width) > Self.flick || abs(value.predictedEndTranslation.width) > 150
+                let flicked = fast && abs(width) > 24 && (value.predictedEndTranslation.width > 0) == (width > 0)
                 if abs(width) > Self.threshold || flicked {
                     fling(top, width > 0 ? .like : .pass)
                 } else if height < -Self.lift, abs(width) < Self.threshold, let open {
