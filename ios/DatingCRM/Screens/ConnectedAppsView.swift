@@ -42,7 +42,13 @@ struct ConnectedAppsView: View {
             presenting: choosingCopilotOnly
         ) { app in
             Button("Copilot only") {
-                Task { await run { try await client.chooseCopilotOnly(app: app.app) } }
+                Task {
+                    await run {
+                        try await client.chooseCopilotOnly(app: app.app)
+                        // Tinder's session lives on this phone: sign it out here too.
+                        if app.app == "tinder" { await TinderWebSession.forget() }
+                    }
+                }
             }
         } message: { app in
             Text("""
@@ -104,6 +110,9 @@ struct ConnectedAppsView: View {
     @ViewBuilder private func status(_ app: ConnectedApp) -> some View {
         let name = app.app.capitalized
         switch app.state {
+        case .connected where app.onPhone == true:
+            Text("Connected on this phone. \(name) updates when you open Goodhour, and you copy drafts into \(name).")
+                .foregroundStyle(.secondaryText)
         case .connected:
             Text("Connected. Matches sync every 15 minutes, and Send works.").foregroundStyle(.secondaryText)
         case .broken:

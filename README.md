@@ -56,6 +56,7 @@ Product spec: [Dating CRM Spec.md](Dating%20CRM%20Spec.md). Agent docs: `CLAUDE.
 | `app/tinder.py` | `TinderConnector`: reads matches and messages from Tinder's unofficial web API |
 | `app/hinge.py` | `HingeConnector`: reads matches and messages from Hinge's unofficial phone API and its Sendbird chat. Read-only |
 | `app/hinge_login.py` | `python -m app.hinge_login +1...` signs in to Hinge by text message and prints the token to paste |
+| `app/phone_sync.py` | Tinder synced on the phone: `PUT /connectors/tinder/on-phone` and the uploads under `/connectors/tinder/phone-sync/` |
 | `app/sync.py` | `PUT /connectors/{app}/token`, Connected apps (`GET /connectors`, `PUT /connectors/{app}/copilot-only`) and the `sync_matches` job |
 | `app/purge.py` | Find and purge: `GET /people`, `GET /people/candidates`, `POST /people/purge` |
 | `app/tombstones.py` | `bury()` and `is_buried()`: a purged person is not stored again |

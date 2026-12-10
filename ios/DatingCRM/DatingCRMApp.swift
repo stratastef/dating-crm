@@ -97,6 +97,10 @@ struct DatingCRMApp: App {
                 if let seconds = timer.phaseChanged(active: phase == .active, now: .now), let client = session.client {
                     Task { try? await client.recordTime(seconds: seconds) }
                 }
+                // Tinder syncs from the phone, at most every half hour, while the app is open (`TinderPhoneSync`).
+                if phase == .active, let client = session.client, !session.isNewAccount {
+                    TinderPhoneSync.shared.runIfDue(client: client)
+                }
             }
         }
     }

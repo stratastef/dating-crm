@@ -1,9 +1,11 @@
 import SwiftUI
 
 /// Connect or Reconnect a dating app: the app's tile, three plain promises (what Goodhour reads, what it sends, what it
-/// never sees), and one button. Tinder: sign in to Tinder inside the app (see `TinderSignInView`). Pasting a session
-/// token is only in developer mode (`DeveloperMode`), and so is Hinge, whose token comes from a script; outside it,
-/// Hinge says "Coming soon". The server stores the token, turns the connector on and syncs at once.
+/// never sees), and one button. Tinder: sign in to Tinder inside the app (see `TinderSignInView`), and the phone syncs
+/// it from then on (`TinderPhoneSync`): no token goes to the server, so the server never calls Tinder, and there is
+/// no token paste for Tinder even in developer mode. Pasting a session token is only in developer mode
+/// (`DeveloperMode`), and so is Hinge, whose token comes from a script; outside it, Hinge says "Coming soon". For a
+/// pasted token the server stores it, turns the connector on and syncs at once.
 struct ConnectAppSheet: View {
     let client: APIClient
     let app: String
@@ -17,15 +19,9 @@ struct ConnectAppSheet: View {
     @State private var signingIn = false
     @State private var showsPaste = false
 
-    /// How to paste each connector's session token by hand. Tinder shows it only in a desktop browser's
-    /// developer tools, so this is the fallback when in-app sign-in finds no token.
+    /// How to paste each connector's session token by hand. Not Tinder: a pasted token would put the server back
+    /// to calling Tinder, which got an account locked on 2026-12-08.
     static let steps = [
-        "tinder": [
-            "You need a computer for this. On it, sign in at tinder.com in Chrome or Firefox.",
-            "Open the developer tools (F12, or Option\u{2011}Command\u{2011}I on a Mac), choose the Network tab and reload the page.",
-            "Click any request to api.gotinder.com and copy the value of its X-Auth-Token request header.",
-            "Paste it below. A Mac signed in to your Apple Account shares its clipboard with this iPhone.",
-        ],
         // shortcut: Hinge has no website to copy a token from, so a script signs in by text message.
         "hinge": [
             "You need a computer with this app's code for this. In its folder, run: uv run python -m app.hinge_login +1 and your Hinge phone number.",
@@ -59,7 +55,8 @@ struct ConnectAppSheet: View {
                         if signsIn {
                             signInButton
                         }
-                        if developerMode {
+                        // Never for Tinder: a pasted token would put the server back to calling Tinder.
+                        if developerMode && !signsIn {
                             pasteSection
                         }
                     } else {
@@ -80,9 +77,9 @@ struct ConnectAppSheet: View {
                 }
             }
             .fullScreenCover(isPresented: $signingIn) {
-                TinderSignInView { token, headers in
+                TinderSignInView {
                     signingIn = false
-                    Task { await connect(token, headers: headers) }
+                    Task { await connectOnPhone() }
                 }
             }
         }
@@ -99,7 +96,7 @@ struct ConnectAppSheet: View {
                     detail: "You approve each message unless you turn on autopilot")
             Promise(symbol: "key", title: "Never sees your password",
                     detail: signsIn
-                        ? "You sign in on \(name)'s own page. Disconnect any time."
+                        ? "You sign in on \(name)'s own page, and it stays signed in on this phone only."
                         : "Only the session \(name) gives back is kept. Disconnect any time.")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -171,25 +168,35 @@ struct ConnectAppSheet: View {
         }
     }
 
-    private func connect(_ token: String, headers: [String: String]? = nil) async {
+    /// Tinder signed in on this phone: the server stops calling Tinder, and the first phone sync starts now. It
+    /// runs in the background at a person's pace, so the sheet closes without waiting for it.
+    private func connectOnPhone() async {
         connecting = true
         defer { connecting = false }
         do {
-            try await client.connect(app: app, token: token, headers: headers)
+            try await client.syncTinderOnPhone()
         } catch {
             self.error = ("Goodhour couldn't connect \(name). Try again in a minute.", errorDetails(error))
             return
         }
-        // The server syncs at once. If Tinder refuses the server, say so here rather than closing on a
+        Task { await TinderPhoneSync.shared.run(client: client) }
+        onConnected()
+        dismiss()
+    }
+
+    private func connect(_ token: String) async {
+        connecting = true
+        defer { connecting = false }
+        do {
+            try await client.connect(app: app, token: token)
+        } catch {
+            self.error = ("Goodhour couldn't connect \(name). Check the token and try again.", errorDetails(error))
+            return
+        }
+        // The server syncs at once. If the app refuses the server, say so here rather than closing on a
         // connection that is already broken.
-        if var refused = await firstSyncRefusal() {
-            if app == "tinder" {
-                // The first call the server's sync makes, from this phone: tells a refused server (its address)
-                // apart from a refused session.
-                let phone = await TinderTokenScript.matchesStatus(token: token, headers: headers ?? [:])
-                refused += "\nFrom this phone, Tinder answers \(phone.map(String.init) ?? "nothing") to the same request."
-            }
-            self.error = ("\(name) signed you in, then stopped Goodhour from reading your matches. Try again later.", refused)
+        if let refused = await firstSyncRefusal() {
+            self.error = ("\(name) took the token, then stopped Goodhour from reading your matches. Try again later.", refused)
             return
         }
         onConnected()

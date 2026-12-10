@@ -602,8 +602,20 @@ struct ConnectedApp: Codable, Identifiable, Equatable {
     let app: String
     let state: ConnectorState
     let alert: ConnectorAlert?
+    /// The phone reads the app itself (Tinder, `TinderPhoneSync`): the server never calls it. Nil from an older server.
+    var onPhone: Bool? = nil
 
     var id: String { app }
+}
+
+/// A chat with a message the server has not stored yet: the phone reads it next. `them` goes back with its messages.
+struct TinderUnreadChat: Decodable, Equatable {
+    let id: String
+    let them: String
+}
+
+struct TinderMatchesUploaded: Decodable {
+    let read: [TinderUnreadChat]
 }
 
 /// Raw values match the server's `state`. `copilotOnly` is the user's choice; `noConnector` apps always draft and copy.
