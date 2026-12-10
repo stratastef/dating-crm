@@ -1,7 +1,7 @@
 import SwiftUI
 
 // What each Swipe style (ADR 0004) looks like, as a small looping picture for setup's "How do you want to swipe?"
-// step: the deck (`oneAtATime`, renamed `deck` by the Swipe redesign) and the sorted grid (`list`, renamed `sorted`).
+// step: the deck (`deck`, stored as one_at_a_time) and the sorted grid (`sorted`, stored as list).
 // This file owns that step's tiles. Drawn, not screenshots, so a change to the Swipe tab changes only the two previews below. Stand-in faces are
 // painted gradients, the same idea as the demo data. With motion reduced each preview holds still on its first frame.
 
@@ -87,8 +87,8 @@ struct SwipeLayoutPreview: View {
     var body: some View {
         Group {
             switch layout {
-            case .oneAtATime: DeckPreview()
-            case .list: SortedPreview()
+            case .deck: DeckPreview()
+            case .sorted: SortedPreview()
             }
         }
         .padding(10)
@@ -104,8 +104,8 @@ extension SwipeLayout {
     /// The summary cut to fit a half-width tile.
     var shortSummary: String {
         switch self {
-        case .oneAtATime: "One profile at a time with Goodhour's call on it. Swipe to agree or overrule."
-        case .list: "Goodhour sorts a batch into likes and passes. Check them, then hold to send."
+        case .deck: "One profile at a time with Goodhour's call on it. Swipe to agree or overrule."
+        case .sorted: "Goodhour sorts a batch into likes and passes. Check them, then hold to send."
         }
     }
 }

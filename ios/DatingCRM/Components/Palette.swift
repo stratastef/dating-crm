@@ -16,6 +16,15 @@ extension ShapeStyle where Self == Color {
 
     /// Metadata, times and captions. The system `.secondary` is 3.5:1 on white; this is 5:1 or more.
     static var secondaryText: Color { Color(light: 0x6C6C70, dark: 0x98989F) }
+
+    /// Swipe only: Goodhour's "not sure" (its stamp, its pile, the question's bubble). On photos and the dark page.
+    static var unsure: Color { Color(light: 0xB45309, dark: 0xFFD08A) }
+
+    /// Swipe only: the dashed border of Goodhour speaking on a card, as the chat's dashed draft.
+    static var speaking: Color { Color(light: 0x6366F1, dark: 0xA5B4FC) }
+
+    /// Swipe only: the streak pill and the hold-to-send fill.
+    static var swipeGlow: Color { Color(light: 0xE0E5FF, dark: 0xC9D2FF) }
 }
 
 private extension Color {

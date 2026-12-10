@@ -456,6 +456,28 @@ enum Swipe: String, Codable {
     var title: String { self == .like ? "Like" : "Pass" }
 }
 
+/// What Goodhour's pre-screen suggests for a swipe candidate: a swipe, or `unsure` with a question for the user.
+enum SwipeSuggestion: String, Codable {
+    case like, pass, unsure
+
+    var title: String {
+        switch self {
+        case .like: "Like"
+        case .pass: "Pass"
+        case .unsure: "Not sure"
+        }
+    }
+
+    /// The swipe Goodhour suggests. Nil when it is unsure: then the user's answer is the swipe.
+    var swipe: Swipe? {
+        switch self {
+        case .like: .like
+        case .pass: .pass
+        case .unsure: nil
+        }
+    }
+}
+
 /// A profile a dating app offers to swipe on, with the server's suggestion. The user decides.
 struct SwipeCandidate: Codable, Identifiable, Hashable {
     let id: Int
@@ -463,10 +485,12 @@ struct SwipeCandidate: Codable, Identifiable, Hashable {
     var name: String
     var bio: String
     var photos: [URL]
-    var suggestion: Swipe
+    var suggestion: SwipeSuggestion
     var reason: String
     /// Which pre-filter suggested: `jev` or `model`.
     var source: String
+    /// Set when the suggestion is `unsure`: the one thing Goodhour asks the user, answered by Pass or Like.
+    var question: String? = nil
     /// Nil when the dating app does not say.
     var age: Int? = nil
     var distanceMi: Int? = nil
@@ -484,25 +508,49 @@ struct SwipeCandidate: Codable, Identifiable, Hashable {
 
     /// "5 mi · Tinder". Miles become km where the locale says so.
     var details: String {
-        let distance = distanceMi.map {
+        [distance, app.capitalized].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// "Bookseller · Park Slope · 3 mi · Hinge": what the deck shows under the name.
+    var longDetails: String {
+        [profile?.job, profile?.city, distance, app.capitalized]
+            .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var distance: String? {
+        distanceMi.map {
             Measurement(value: Double($0), unit: UnitLength.miles).formatted(.measurement(width: .abbreviated, usage: .road))
         }
-        return [distance, app.capitalized].compactMap(\.self).joined(separator: " · ")
     }
 }
 
 /// How the Swipe tab shows swipe candidates (ADR 0004). Raw values match the server's.
 enum SwipeLayout: String, Codable, CaseIterable, Identifiable {
-    case oneAtATime = "one_at_a_time"
-    case list
+    /// Goodhour deals: one card at a time with its call on it, swiped left or right.
+    case deck = "one_at_a_time"
+    /// Goodhour sorts: its likes as a grid of faces to swipe through, its passes, and a hold to send them all.
+    case sorted = "list"
 
     var id: Self { self }
-    var title: String { self == .list ? "List" : "One at a time" }
+
+    var title: String {
+        switch self {
+        case .deck: "Swipe with Goodhour"
+        case .sorted: "Check Goodhour's picks"
+        }
+    }
 
     var summary: String {
         switch self {
-        case .oneAtATime: "One person per screen with large photos. Pass or Like, then the next."
-        case .list: "Everyone in one list with the suggestion picked. Accept them all at once."
+        case .deck: "One profile at a time with Goodhour's call on the card. Swipe right to like, left to pass."
+        case .sorted: "Goodhour sorts each batch into likes and passes. Swipe through to check them, then hold to send."
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .deck: "rectangle.stack"
+        case .sorted: "square.grid.2x2"
         }
     }
 }

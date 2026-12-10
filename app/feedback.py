@@ -29,7 +29,7 @@ def swipe_lines(db: Connection, user_id: int) -> list[str]:
     # An unattended swipe is the screen's own choice, and a swipe that agrees with the screen adds nothing.
     overrides = db.execute(
         text(
-            "SELECT suggestion, decision, bio FROM swipe_candidates WHERE user_id = :user_id AND NOT unattended"
+            "SELECT suggestion, question, decision, bio FROM swipe_candidates WHERE user_id = :user_id AND NOT unattended"
             " AND decision <> suggestion AND bio <> '' ORDER BY decided_at DESC, id DESC LIMIT :limit"
         ),
         {"user_id": user_id, "limit": _LIMIT},
@@ -45,12 +45,17 @@ def swipe_lines(db: Connection, user_id: int) -> list[str]:
     ).all()
     return [
         "<manual_swipes>",
-        *(f"screen said {row.suggestion}, user chose {row.decision}: {_one_line(row.bio)}" for row in overrides),
+        *(f"{_screen(row)}, user chose {row.decision}: {_one_line(row.bio)}" for row in overrides),
         "</manual_swipes>",
         "<rated_dates>",
         *(f"rated {row.date_rating} of 5: {_one_line(row.about)}" for row in dates),
         "</rated_dates>",
     ]
+
+
+def _screen(row) -> str:
+    """What the screen said about a profile; an unsure screen with the question the user's swipe answered."""
+    return f"screen was unsure ({_one_line(row.question)})" if row.suggestion == "unsure" else f"screen said {row.suggestion}"
 
 
 @router.get("/feedback/export")

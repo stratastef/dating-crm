@@ -164,6 +164,16 @@ def test_without_a_dealbreaker_check_no_profile_is_swiped_unattended(signed_in, 
     assert [candidate["name"] for candidate in signed_in.get("/swipes").json()] == ["Dana", "Eve"]
 
 
+def test_a_profile_the_screen_is_unsure_about_is_never_swiped_unattended(signed_in, tinder, autopilot, llm):
+    signed_in.put("/autonomy/swipe", json={"level": "autopilot"})
+    llm.reply = "unsure\nClose call.\nIs this distance fine?"
+
+    assert autopilot()["status"] == "done"
+
+    assert swipes(tinder) == [f"GET /pass/{DANA}"]  # Jev's dealbreaker pass only
+    assert {candidate["suggestion"] for candidate in signed_in.get("/swipes").json()} == {"unsure"}
+
+
 def test_a_dealbreaker_added_after_screening_turns_the_stored_like_into_a_pass(signed_in, tinder, autopilot, jev):
     signed_in.post("/swipes/tinder/suggestions")  # copilot screened Eve as a like
     signed_in.put("/preferences", json={"dealbreakers": ["smokes", "climbs"]})
