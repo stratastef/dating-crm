@@ -13,7 +13,7 @@ struct SwipeLayoutSection: View {
             if let error {
                 InlineError(text: error) { await load() }
             }
-            Picker("Swipe layout", selection: Binding { layout } set: { choose($0) }) {
+            Picker("Swipe style", selection: Binding { layout } set: { choose($0) }) {
                 ForEach(SwipeLayout.allCases) { layout in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(layout.title)
@@ -26,10 +26,11 @@ struct SwipeLayoutSection: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
-        } header: {
-            Text("Swipe layout").foregroundStyle(Color.primary)
         } footer: {
-            Text("Until you choose, Swipe shows one at a time. You can change it here at any time.")
+            // The screen's title already says Swipe style, so the section has no header of its own.
+            Text(layout == nil
+                 ? "Until you choose, Swipe deals one profile at a time. You can change it here at any time."
+                 : "You can change it here at any time.")
                 .fontDesign(.serif)
                 .foregroundStyle(.secondaryText)
         }
@@ -41,7 +42,7 @@ struct SwipeLayoutSection: View {
             layout = try await client.swipeLayout()
             error = nil
         } catch {
-            self.error = "Couldn't load your Swipe layout."
+            self.error = "Couldn't load your Swipe style."
         }
     }
 
@@ -55,7 +56,7 @@ struct SwipeLayoutSection: View {
                 error = nil
             } catch {
                 layout = before
-                self.error = "Couldn't save your Swipe layout."
+                self.error = "Couldn't save your Swipe style."
             }
         }
     }

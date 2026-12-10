@@ -240,7 +240,7 @@ struct PipelineView: View {
             toast = Toast(text: "Date with \(card.name) rated \(value)")
             await load()
         } catch {
-            self.error = "The rating was not saved. Tap to reload, then rate the date again."
+            self.error = "The rating didn't save. Try again reloads, then rate the date again."
         }
     }
 
@@ -254,7 +254,7 @@ struct PipelineView: View {
             await load()
             return true
         } catch {
-            self.error = "\(card.name) was not moved. Tap to reload, then try again."
+            self.error = "\(card.name) was not moved."
             return false
         }
     }
@@ -275,7 +275,7 @@ struct PipelineView: View {
             }
             await load()
         } catch {
-            self.error = "\(card.name) was not snoozed. Tap to reload, then try again."
+            self.error = "\(card.name) was not snoozed."
         }
     }
 }
