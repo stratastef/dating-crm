@@ -9,9 +9,9 @@ What stops autopilot now, shown above the tab bar on every tab so the user never
 Each message is `{"kind", "app", "resets_at"}`. The server sends codes only; the app holds the copy. In this order:
 
 1. `paused`, `app` null: the Pause on all apps.
-2. `paused` with `app`: each app paused on its own, by name. Pauses come from `GET /autopilot/pause` (see "Autonomy and Pause"); a connector that breaks pauses its app, so it shows here too.
+2. `paused` with `app`: each app paused on its own, by name. Pauses come from `GET /autopilot/pause` (see "Autonomy and Pause"); a connector that breaks pauses its app, so it shows here too. An app kept copilot-only is left out: it has no autopilot to pause, so its pause stays only on Autopilot's per-app toggles.
 3. `budget_reached` with `resets_at`: the AI budget is reached. Spend counts the calendar month in UTC (`llm.spend()`), so `resets_at` is midnight UTC on the first of next month. A higher cap ends it at once.
-4. `connector_alert` with `app`: each app whose state on Connected apps is `broken` (see "Sync"). Choosing copilot-only or pasting a fresh token answers the alert, so the app leaves the strip; its pause stays until resumed.
+4. `connector_alert` with `app`: each app whose state on Connected apps is `broken` (see "Sync"). Choosing copilot-only or pasting a fresh token answers the alert, so the app leaves the strip; its pause stays until resumed, off the strip (see 2).
 
 The clock for `resets_at` is `app.status.now`; tests replace it.
 
@@ -24,6 +24,8 @@ The clock for `resets_at` is `app.status.now`; tests replace it.
 | `paused` | "Autopilot paused", or "Tinder paused" | Resume: `client.setPaused(false, app:)`, then reloads |
 | `budget_reached` | "AI budget reached. Resets Dec 1" (`RelativeTime.day` of `resets_at`, in the phone's time zone) | None |
 | `connector_alert` | "Tinder disconnected" | Reconnect: opens `ConnectedAppsView` in a sheet, then reloads |
+
+A close button (×) at the end hides the message it shows. The app keeps that choice (`statusStripDismissed`, `kind:app`) across launches until the server's first message is another one or none, so a later pause or alert shows again. `StatusStrip.shown(_:dismissed:)` and `StatusStrip.dismissed(_:first:)` hold that rule.
 
 The strip reloads on every tab change and every minute, so a pause made under Autopilot or a budget reached on the server shows within a minute. A failed load keeps the last strip. Its text stops growing at the xxxLarge text size, as the tab bar does, shrinks to 75% before truncating, and shows in the Large Content Viewer on a long press.
 

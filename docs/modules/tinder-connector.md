@@ -17,6 +17,7 @@ On 2026-12-08 Tinder locked a real account ("suspicious activity", video selfie)
 - The user agent adds `Version/<iOS> Mobile/15E148 Safari/604.1`, as mobile Safari does, so tinder.com shows its web sign-in and not an App Store prompt.
 - Pop-up windows (Apple, Facebook) open over the page and close themselves; links to `tinder://` or the App Store are cancelled.
 - Google refuses sign-in inside an embedded web view, so the sheet says to use a phone number or Apple.
+- The Connect sheet (`ConnectAppSheet`) shows the app's tile, three promises (reads your matches and chats, sends only what you allow, never sees your password: Tinder stays signed in on this phone only) and one button, Sign in to Tinder. If the connect call fails, the sheet says so plainly, with a "Details" tap. Tinder has no token paste, even in developer mode (`DeveloperMode`). Outside developer mode, Hinge says "Coming soon" on the sheet, in Connected apps and in setup.
 - Not tested against a real account yet. Test first on a throwaway account, never on the owner's real account without their go-ahead.
 
 ## Paste your token instead (server sync)

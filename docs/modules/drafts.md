@@ -4,7 +4,7 @@ Routes are in `app/drafts.py`; the table is `drafts` (one row per draft).
 
 | Route | Does |
 | --- | --- |
-| `POST /cards/{id}/drafts` | Have Claude write a draft for the card and store it. `kind` is `opener` when the card has no messages, else `reply`. |
+| `POST /cards/{id}/drafts` | Have Claude write a draft for the card and store it. `kind` is `opener` when the card has no messages, else `reply`. Optional body `{"aim": "confirm_date"}` or `{"aim": "second_date"}`: the Details page's Next up offers ask for a draft for that purpose, worded by the server (`AIMS` in `app/drafts.py`; the app sends only the name, anything else is `422`). The prompt's `<match>` block also carries the user's note on how the date went, when there is one. |
 | `PATCH /drafts/{id}` | Store the user's edit. Body: `{"edited": "..."}`. |
 | `POST /drafts/{id}/rewrite` | New drafts from a pending one. Body: `tone` (`shorter`, `funnier`, `warmer` or `bolder`; omitted: a different take), `count` (1 to 3, default 1), `replace` (default false). Each take is a new pending draft written by `draft_for()` with the earlier text quoted in its task, so it passes the same checks and holds; the earlier draft keeps its text. `replace` dismisses the earlier draft once its rewrite is stored (a tone chip); without it the app dismisses the takes the user does not keep (Write another). Returns `201` and the new drafts. `409` unless the draft is `pending`. |
 | `POST /drafts/{id}/send` | Send, or Retry a `failed` draft: queue the draft for the worker to send in 5 seconds (`UNDO_WINDOW`). Send at: with the optional body `{"send_at": "<timestamp with zone>"}`, at that time instead (a scheduled send). Returns `202` and the draft. In `app/send.py`. |

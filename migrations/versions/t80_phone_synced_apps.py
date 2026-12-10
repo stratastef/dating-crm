@@ -1,7 +1,7 @@
 """the dating apps the user's phone syncs itself, so the server never calls them
 
-Revision ID: t77_phone_synced_apps
-Revises: t76_swipe_profiles
+Revision ID: t80_phone_synced_apps
+Revises: t79_snooze
 """
 
 import sqlalchemy as sa
@@ -9,8 +9,8 @@ from alembic import op
 
 from app.tenancy import user_id_column
 
-revision = "t77_phone_synced_apps"
-down_revision = "t76_swipe_profiles"
+revision = "t80_phone_synced_apps"
+down_revision = "t79_snooze"
 branch_labels = None
 depends_on = None
 

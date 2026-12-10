@@ -28,17 +28,16 @@ class StatusMessage(BaseModel):
 @router.get("/status", response_model=list[StatusMessage])
 def status(user: CurrentUser, db: Db):
     messages = []
+    apps = connected_apps(user, db)
+    # A copilot-only app has no autopilot to pause, so its pause is not news; it stays on Autopilot's toggles.
+    copilot_only = {row["app"] for row in apps if row["state"] == "copilot_only"}
     paused = pauses(db, user.id)
     if paused["all"]:
         messages.append(StatusMessage(kind="paused"))
-    messages += [StatusMessage(kind="paused", app=app) for app in paused["apps"]]  # by name
+    messages += [StatusMessage(kind="paused", app=app) for app in paused["apps"] if app not in copilot_only]  # by name
     if llm.budget_reached(db, user.id):
         # Spend counts the calendar month in UTC (`llm.spend()`), so the budget resets at the next one.
         messages.append(StatusMessage(kind="budget_reached", resets_at=llm.month_start(now(), ahead=1)))
     # Connected apps' `broken` state, so the strip and that screen agree; a copilot-only choice answers the alert.
-    messages += [
-        StatusMessage(kind="connector_alert", app=row["app"])
-        for row in connected_apps(user, db)
-        if row["state"] == "broken"
-    ]
+    messages += [StatusMessage(kind="connector_alert", app=row["app"]) for row in apps if row["state"] == "broken"]
     return messages

@@ -245,7 +245,7 @@ private struct MatchPhoto: View {
     let zooming: (Bool) -> Void
 
     var body: some View {
-        AsyncImage(url: url) { phase in
+        CachedAsyncImage(url: url) { phase in
             switch phase {
             case .success(let image):
                 image.resizable().scaledToFit().blurredFace()
@@ -387,9 +387,16 @@ private struct FactChips: View {
     }
 }
 
-/// Lays its views out left to right, wrapping onto a new line when the next one does not fit.
+/// Lays its views out left to right, wrapping onto a new line when the next one does not fit. A view wider than the
+/// whole line (a long chip at the largest text sizes) gets the line's width and wraps its own text.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
+
+    private func size(_ subview: LayoutSubview, width: CGFloat) -> CGSize {
+        let natural = subview.sizeThatFits(.unspecified)
+        guard natural.width > width, width.isFinite else { return natural }
+        return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = rows(width: proposal.width ?? .infinity, subviews: subviews)
@@ -403,7 +410,7 @@ struct FlowLayout: Layout {
         for row in rows(width: bounds.width, subviews: subviews) {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = size(subviews[index], width: bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
@@ -421,7 +428,7 @@ struct FlowLayout: Layout {
         var rows: [Row] = []
         var row = Row()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = size(subviews[index], width: width)
             if !row.indices.isEmpty && row.width + spacing + size.width > width {
                 rows.append(row)
                 row = Row()

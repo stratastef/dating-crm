@@ -174,6 +174,70 @@ final class SetupModel {
         answers.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
+    /// One of Claude's guesses as the voice page shows it: kept until the user unticks it, and changed when they
+    /// pick another answer.
+    struct Guess: Identifiable, Equatable {
+        let question: String
+        let guessed: String
+        var answer: String
+        var quote: String
+        var kept = true
+        var id: String { question }
+        /// Unticked, or answered differently from the guess.
+        var changed: Bool { !kept || answer != guessed }
+    }
+
+    /// Claude's guesses from the past chats, for questions with no answer yet. Empty until read, and when there is
+    /// nothing to read or the read failed: then every question is asked with tap answers.
+    var guesses: [Guess] = []
+    /// True while Claude reads the past chats.
+    var readingChats = false
+    private var chatsRead = false
+    /// The tap questions answered on the voice page this time, for the text Continue sends.
+    var answeredHere: Set<String> = []
+
+    /// Reads the past chats once, when the voice page opens with some imported. A failed read asks with taps instead.
+    func readChats() async {
+        guard !chatsRead, !pastChats.isEmpty else { return }
+        chatsRead = true
+        readingChats = true
+        defer { readingChats = false }
+        let read = (try? await client.readChats()) ?? []
+        let answered = answered
+        guesses = read.filter { answered[$0.question] == nil }.map {
+            Guess(question: $0.question, guessed: $0.answer, answer: $0.answer, quote: $0.quote)
+        }
+    }
+
+    /// The questions asked with tap answers: every question without a guess.
+    var tapQuestions: [String] {
+        (voice?.questions ?? []).filter { question in !guesses.contains { $0.question == question } }
+    }
+
+    /// Writes the kept guesses into the answers and saves them. Continue and Finish later on the voice page call it,
+    /// so a guess counts only once the user has seen the list.
+    func keepGuesses() async {
+        guard !guesses.isEmpty else { return }
+        for guess in guesses {
+            let answer = guess.answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            answers[guess.question] = guess.kept && !answer.isEmpty ? answer : nil
+        }
+        if answered != voice?.answers { await saveAnswers(answered) }
+    }
+
+    /// An answer split into the options it picks and the rest, the user's own words. Options are joined by ", ".
+    /// Nothing is trimmed, so own words being typed keep their trailing space or comma.
+    static func picked(_ answer: String, from options: [String]) -> (options: [String], own: String) {
+        let parts = answer.isEmpty ? [] : answer.components(separatedBy: ", ")
+        return (options.filter(parts.contains), parts.filter { !options.contains($0) }.joined(separator: ", "))
+    }
+
+    /// The answer for picked options, in the options' order, then the user's own words.
+    static func answer(picking picked: [String], from options: [String], own: String) -> String {
+        let blank = own.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return (options.filter(picked.contains) + (blank ? [] : [own])).joined(separator: ", ")
+    }
+
     func saveAnswers(_ answers: [String: String]) async {
         do {
             voice = try await client.saveAnswers(answers)
@@ -230,11 +294,19 @@ final class SetupModel {
         }
     }
 
+    /// Shows the label as confirmed at once (Continue fills on the tap, not when the server answers), and puts it back
+    /// if the save fails.
     func setOutcome(_ outcome: PastChat.Outcome, for chat: PastChat) async {
+        let before = pastChats
+        if let index = pastChats.firstIndex(where: { $0.id == chat.id }) {
+            pastChats[index].outcome = outcome
+            pastChats[index].outcomeBy = .user
+        }
         do {
             merge([try await client.setOutcome(outcome, pastChatID: chat.id)])
             error = nil
         } catch {
+            pastChats = before
             self.error = "The label was not saved. Check your connection, then try again."
         }
     }

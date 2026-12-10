@@ -1,43 +1,86 @@
 import SwiftUI
 
-/// The Pipeline: every card grouped by who acts next (ADR 0007), as `GET /pipeline` sends it. A tap on a header
-/// collapses its group; Archived starts collapsed. A card whose group changed glides to its new place on reload.
+/// Where a Pipeline tap goes: the card, on the page it opens on, or on Chat from the long-press menu.
+struct PipelineStop: Hashable {
+    var card: Card
+    var page: CardDetailView.Page?
+}
+
+/// The Pipeline: every card grouped by who acts next (ADR 0007), as `GET /pipeline` sends it, each group a rounded
+/// group with a one-line explainer. Chips filter by hot leads or app, search is the last chip. A date to rate is
+/// rated on the row; a swipe snoozes or archives, a long press opens the chat, moves the stage or archives.
 struct PipelineView: View {
     let client: APIClient
     let push: Push
+    /// Holds the groups, prefetched at launch, so the tab opens with them.
+    let cache: TabCache
 
-    @State private var groups: [PipelineGroup] = []
-    @State private var loaded = false
     @State private var error: String?
-    @State private var path: [Card] = []
+    @State private var path: [PipelineStop] = []
     @State private var query = ""
+    @State private var searching = false
+    @State private var filter = PipelineFilter.all
     @State private var adding = false
-    @State private var collapsed: Set<String> = ["archived"]
-    @State private var rating: Card?
+    @State private var toast: Toast?
+    /// The closed groups, kept between launches, comma-separated. Snoozed and Archived start closed.
+    @AppStorage("pipelineCollapsed") private var collapsedList = "snoozed,archived"
     @Environment(\.motionReduced) private var motionReduced
+
+    private var groups: [PipelineGroup] { cache.pipeline ?? [] }
+    private var loaded: Bool { cache.pipeline != nil }
+    /// A filter or a search opens every group, so nothing it finds is hidden.
+    private var narrowed: Bool { filter != .all || !query.isEmpty }
+
+    /// A group as shown: its cards after the filter and the search. Groups left empty are left out.
+    private struct Shown: Identifiable {
+        let group: PipelineGroup
+        let cards: [Card]
+        var id: String { group.group }
+    }
+
+    private var shown: [Shown] {
+        groups.compactMap { group in
+            let cards = group.cards.filter { filter.keeps($0) && (query.isEmpty || $0.name.localizedStandardContains(query)) }
+            return cards.isEmpty ? nil : Shown(group: group, cards: cards)
+        }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if loaded && !groups.isEmpty {
+                    PipelineChips(cards: groups.flatMap(\.cards), filter: $filter, query: $query, searching: $searching)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
                 if let error {
                     ErrorRow(text: error) { await load() }
                 }
                 if !loaded && error == nil {
                     SkeletonRows(kind: .card, count: 6)
                 }
-                // One ForEach for headers and cards, so a card that changes group is the same row, and moves.
-                ForEach(rows) { row in
-                    switch row {
-                    case .header(let group, let count):
-                        header(group, count: count)
-                            .tourSpotlight(.pipeline, active: group.group == groups.first?.group)
-                    case .card(let card, _):
-                        NavigationLink(value: card) {
-                            CardRow(card: card) { PipelineStatus(card: card) { rating = card } }
+                ForEach(shown) { entry in
+                    let closed = !narrowed && collapsed.contains(entry.group.group)
+                    Section {
+                        PipelineGroupTitle(group: entry.group, count: entry.cards.count, collapsed: closed) {
+                            toggle(entry.group.group)
+                        }
+                        .tourSpotlight(.pipeline, active: entry.group.group == groups.first?.group)
+                        if !closed {
+                            ForEach(entry.cards) { card in row(card) }
                         }
                     }
                 }
+                if loaded && !groups.isEmpty && shown.isEmpty {
+                    Text(query.isEmpty ? "No one here right now." : "No one called \u{201C}\(query)\u{201D}.")
+                        .font(.system(.body, design: .serif))
+                        .foregroundStyle(.secondaryText)
+                        .frame(maxWidth: .infinity, minHeight: 80)
+                        .listRowBackground(Color.clear)
+                }
             }
+            .listStyle(.insetGrouped)
+            .listSectionSpacing(12)
             .overlay {
                 if loaded && groups.isEmpty && error == nil {
                     ContentUnavailableView(
@@ -49,116 +92,170 @@ struct PipelineView: View {
                 }
             }
             .navigationTitle("Pipeline")
-            .searchable(text: $query, prompt: "Name")
-            .searchToolbarBehavior(.minimize)
             .toolbar {
-                Button("Add card", systemImage: "plus") { adding = true }
+                Button("Add a match", systemImage: "plus") { adding = true }
             }
             .sheet(isPresented: $adding) {
                 NewCardSheet(client: client) { _ in Task { await load() } }
             }
-            .sheet(item: $rating) { card in
-                DateRatingSheet(name: card.name) { stars, note in
-                    var rated = card
-                    rated.dateRating = stars
-                    rated.dateNote = note
-                    Task { await save(rated) }
-                }
-            }
-            .navigationDestination(for: Card.self) { card in
+            .navigationDestination(for: PipelineStop.self) { stop in
                 // A change can move the card to another group, so the Pipeline reloads.
-                CardDetailView(client: client, card: card) { _ in Task { await load() } }
+                CardDetailView(client: client, card: stop.card, page: stop.page) { _ in Task { await load() } }
             }
+            .toast($toast)
             .refreshable { await load() }
             .task { await load() }
             // `DCRM_CARD=7` opens that card on launch, for scripted simulator checks (see `Session.init`).
             .task {
                 if let id = ProcessInfo.processInfo.environment["DCRM_CARD"].flatMap(Int.init),
                    let card = try? await client.card(id: id) {
-                    path = [card]
+                    path = [PipelineStop(card: card)]
                 }
             }
             // A tapped push replaces whatever is open with its card.
             .task(id: push.openedCardID) {
                 if let card = await push.takeOpenedCard(from: client) {
-                    path = [card]
+                    path = [PipelineStop(card: card)]
                 }
             }
         }
     }
 
-    private enum Row: Identifiable {
-        case header(PipelineGroup, count: Int)
-        case card(Card, id: String)
+    private var collapsed: Set<String> {
+        Set(collapsedList.split(separator: ",").map(String.init))
+    }
 
-        var id: String {
-            switch self {
-            case .header(let group, _): "group-\(group.group)"
-            case .card(_, let id): id
+    private func toggle(_ group: String) {
+        var closed = collapsed
+        if closed.contains(group) { closed.remove(group) } else { closed.insert(group) }
+        withAnimation(motionReduced ? .easeInOut(duration: 0.2) : .snappy) {
+            collapsedList = closed.sorted().joined(separator: ",")
+        }
+    }
+
+    private func row(_ card: Card) -> some View {
+        PipelineRow(card: card) {
+            path.append(PipelineStop(card: card))
+        } rate: { value in
+            Task { await rate(card, value) }
+        }
+        // With motion reduced, a card in a new group is a new row: it fades out and in instead of moving.
+        .id(motionReduced ? "\(card.pipelineGroup ?? "")-\(card.id)" : "card-\(card.id)")
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { swipes(card) }
+        .contextMenu { menu(card) }
+    }
+
+    /// Swipe left: Archive at the edge, then Snooze (Wake on a snoozed card). An Archived card offers Restore.
+    @ViewBuilder
+    private func swipes(_ card: Card) -> some View {
+        if card.stage == .archived {
+            Button("Restore", systemImage: "arrow.uturn.backward") { Task { await move(card, to: card.stageBeforeArchive) } }
+                .tint(.gray)
+        } else {
+            // Not `role: .destructive`: that removes the row at once, before the reload moves it to Archived.
+            Button("Archive", systemImage: "archivebox") { Task { await archive(card) } }
+                .tint(.red)
+            if card.isSnoozed() {
+                Button("Wake", systemImage: "alarm") { Task { await snooze(card, until: nil) } }
+                    .tint(.gray)
+            } else {
+                Button("Snooze", systemImage: "moon.zzz") { Task { await snooze(card, until: Self.snoozeEnd()) } }
+                    .tint(.gray)
             }
         }
     }
 
-    /// Headers and the cards of open groups. A search opens every group and filters the cards by name.
-    private var rows: [Row] {
-        groups.flatMap { group -> [Row] in
-            let cards = group.cards.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
-            guard !cards.isEmpty else { return [] }
-            let open = !query.isEmpty || !collapsed.contains(group.group)
-            // With motion reduced, a card in a new group is a new row: it fades out and in instead of moving.
-            let rows = cards.map { Row.card($0, id: motionReduced ? "\(group.group)-\($0.id)" : "card-\($0.id)") }
-            return [.header(group, count: cards.count)] + (open ? rows : [])
+    /// Long press: Open chat, Move stage, Snooze or Wake, and Archive or Restore.
+    @ViewBuilder
+    private func menu(_ card: Card) -> some View {
+        Button("Open chat", systemImage: "bubble.left.and.bubble.right") {
+            path.append(PipelineStop(card: card, page: .chat))
+        }
+        Menu("Move stage", systemImage: "arrow.right.circle") {
+            ForEach(Stage.allCases.filter { $0 != .archived && $0 != card.stage }) { stage in
+                Button(stage.title) { Task { await move(card, to: stage) } }
+            }
+        }
+        if card.stage != .archived {
+            if card.isSnoozed() {
+                Button("Wake", systemImage: "alarm") { Task { await snooze(card, until: nil) } }
+            } else {
+                Button("Snooze 3 days", systemImage: "moon.zzz") { Task { await snooze(card, until: Self.snoozeEnd()) } }
+            }
+        }
+        Divider()
+        if card.stage == .archived {
+            Button("Restore", systemImage: "arrow.uturn.backward") { Task { await move(card, to: card.stageBeforeArchive) } }
+        } else {
+            Button("Archive", systemImage: "archivebox", role: .destructive) { Task { await archive(card) } }
         }
     }
 
-    private func header(_ group: PipelineGroup, count: Int) -> some View {
-        let isCollapsed = query.isEmpty && collapsed.contains(group.group)
-        return Button {
-            withAnimation(motionReduced ? .easeInOut(duration: 0.2) : .snappy) {
-                if collapsed.contains(group.group) { collapsed.remove(group.group) } else { collapsed.insert(group.group) }
-            }
-        } label: {
-            HStack {
-                // Only what waits on the user takes the accent.
-                Text(group.title)
-                    .foregroundStyle(group.group == "waiting_for_you" ? Color.accent : Color.primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(count)").monospacedDigit().foregroundStyle(.secondaryText)
-                Image(systemName: "chevron.down")
-                    .rotationEffect(.degrees(isCollapsed ? -90 : 0))
-                    .foregroundStyle(.secondaryText)
-            }
-            .font(.headline)
-            .frame(minHeight: 44)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .listRowSeparator(.hidden)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(group.title), \(count) \(count == 1 ? "card" : "cards")")
-        .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
-        .accessibilityAddTraits([.isHeader, .isButton])
+    /// When a snooze ends: 9 in the morning, three days from today.
+    static func snoozeEnd(now: Date = .now, calendar: Calendar = .current) -> Date {
+        let day = calendar.date(byAdding: .day, value: 3, to: calendar.startOfDay(for: now)) ?? now
+        return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
     }
 
     private func load() async {
         do {
             let loaded = try await client.pipeline()
             withAnimation(motionReduced ? .easeInOut(duration: 0.25) : .spring(duration: 0.5, bounce: 0.25)) {
-                groups = loaded
+                cache.pipeline = loaded
             }
             error = nil
         } catch {
+            if Task.isCancelled { return }  // the user switched tabs; the next visit loads again
             self.error = "The Pipeline did not load. Tap to try again."
         }
-        loaded = true
     }
 
-    private func save(_ card: Card) async {
+    /// A rating from the row's tiles. A good date is the brand moment; a lower one gets no celebration.
+    private func rate(_ card: Card, _ value: Int) async {
+        var rated = card
+        rated.dateRating = value
+        if value >= 4 { HourRing.play() }
         do {
-            _ = try await client.update(card)
+            _ = try await client.update(rated)
+            toast = Toast(text: "Date with \(card.name) rated \(value)")
             await load()
         } catch {
             self.error = "The rating was not saved. Tap to reload, then rate the date again."
+        }
+    }
+
+    /// Moves the card to `stage`; false when the server did not take it.
+    @discardableResult
+    private func move(_ card: Card, to stage: Stage) async -> Bool {
+        var moved = card
+        moved.stage = stage
+        do {
+            _ = try await client.update(moved)
+            await load()
+            return true
+        } catch {
+            self.error = "\(card.name) was not moved. Tap to reload, then try again."
+            return false
+        }
+    }
+
+    private func archive(_ card: Card) async {
+        guard await move(card, to: .archived) else { return }
+        toast = Toast(text: "Archived \(card.name)", undo: { Task { await move(card, to: card.stage) } })
+    }
+
+    private func snooze(_ card: Card, until: Date?) async {
+        do {
+            _ = try await client.snooze(cardID: card.id, until: until)
+            if let until {
+                toast = Toast(
+                    text: "Snoozed \(card.name) until \(RelativeTime.day(until))",
+                    undo: { Task { await snooze(card, until: nil) } }
+                )
+            }
+            await load()
+        } catch {
+            self.error = "\(card.name) was not snoozed. Tap to reload, then try again."
         }
     }
 }
@@ -176,7 +273,7 @@ extension Card {
             case "failed_send": "Send failed"
             case "stalled": "Stalled · revive or archive"
             case "overdue": nextAction ?? "Next action overdue"
-            case "rate_date": "Rate the date"
+            case "rate_date": "How was the date?"
             case "your_turn": "Your turn"
             case "opener_due": "Send an opener"
             default: nil
@@ -194,6 +291,8 @@ extension Card {
         case "texting_off_app":
             nextAction.map { action in dueDate.map { "\(action) · \(RelativeTime.day($0, now: now, calendar: calendar))" } ?? action }
                 ?? dateRating.map { "Date rated \($0)/5" } ?? "No next action"
+        case "snoozed":
+            snoozedUntil.map { "Snoozed until \(RelativeTime.day($0, now: now, calendar: calendar))" }
         default:
             dateRating.map { "Date rated \($0)/5" }
         }
@@ -210,43 +309,5 @@ extension Card {
         case "sent_waiting": lastMessage.map { "sent \(RelativeTime.ago($0.sentAt, now: now, calendar: calendar)), no reply yet" }
         default: nil
         }
-    }
-}
-
-/// A Pipeline row's status line, worded by `Card.pipelineStatus`. The AI marker shows where the AI made the draft
-/// or is acting; "Rate the date" opens the rating.
-private struct PipelineStatus: View {
-    let card: Card
-    let rate: () -> Void
-
-    var body: some View {
-        if let text = card.pipelineStatus() {
-            if card.reason == "rate_date" {
-                Button(action: rate) {
-                    // An HStack, not a Label: in a list row a Label puts the icon in a wide column.
-                    HStack(spacing: 4) {
-                        Image(systemName: "star")
-                        Text(text)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44, alignment: .leading)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityHint("Opens the rating")
-            } else {
-                AdaptiveStack {
-                    if card.autopilotActivity == "planned", let planned = card.plannedSend {
-                        PlannedRing(draft: planned)
-                    }
-                    if let marker { AIMarker(marker) }
-                    Text(text).font(.subheadline)
-                }
-            }
-        }
-    }
-
-    private var marker: AIMarker.Kind? {
-        card.pipelineGroup == "handled_by_autopilot" ? .autopilot : card.reason == "draft_in_review" ? .draft : nil
     }
 }

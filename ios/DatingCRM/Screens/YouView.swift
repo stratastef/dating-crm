@@ -7,26 +7,27 @@ import SwiftUI
 /// (Activity log, Find and purge), Help, and Sign out. Each row shows its current value.
 struct YouView: View {
     let client: APIClient
+    /// Holds the tiles and row values (`YouTab`), prefetched at launch, so the tab opens with them.
+    let cache: TabCache
     let signOut: () async throws -> Void
 
     @State private var confirmsSignOut = false
     @State private var signOutError: String?
-    /// The tiles and row values. Each stays nil when its call fails: the row then shows no value.
-    @State private var dashboard: Dashboard?
-    @State private var dashboardFailed = false
-    @State private var pauses: Pauses?
-    @State private var autonomy: [String: AutonomyLevel]?
-    @State private var budget: Budget?
-    @State private var apps: [ConnectedApp]?
-    @State private var calendarConnected: Bool?
-    @State private var photos: [ProfilePhoto]?
-    @State private var lead: UIImage?
-    /// The photo `lead` shows, so a new lead photo loads and an unchanged one does not.
-    @State private var leadID: Int?
-    @State private var ideas: [ProfileIdea] = []
+    /// Loaded, but never with the dashboard: its call failed.
+    private var dashboardFailed: Bool { cache.you != nil && dashboard == nil }
+    private var dashboard: Dashboard? { cache.you?.dashboard }
+    private var pauses: Pauses? { cache.you?.pauses }
+    private var autonomy: [String: AutonomyLevel]? { cache.you?.autonomy }
+    private var budget: Budget? { cache.you?.budget }
+    private var apps: [ConnectedApp]? { cache.you?.apps }
+    private var calendarConnected: Bool? { cache.you?.calendarConnected }
+    private var photos: [ProfilePhoto]? { cache.you?.photos }
+    private var lead: UIImage? { cache.you?.lead }
+    private var ideas: [ProfileIdea] { cache.you?.ideas ?? [] }
     /// The Haptics switch (`HapticsSetting`): kept on this phone only.
     @AppStorage(HapticsSetting.key) private var haptics = true
     @AppStorage(GuidedTour.seenKey) private var tourSeen = GuidedTour.seenByDefault
+    @AppStorage(DeveloperMode.key) private var developerMode = false
     /// The first row's id, to scroll back to.
     private static let top = "top"
     @State private var replayingOnboarding = false
@@ -125,8 +126,17 @@ struct YouView: View {
                     Button { replayingOnboarding = true } label: {
                         SettingsLabel(title: "Replay onboarding", symbol: "sparkles")
                     }
+                    if developerMode {
+                        // Shown only while on, so turning it off is one tap; a long press on the version turns it on.
+                        Toggle(isOn: $developerMode) {
+                            SettingsLabel(title: "Developer mode", symbol: "hammer")
+                        }
+                        .tint(.green)
+                    }
                 } header: {
                     header("Help")
+                } footer: {
+                    versionLine
                 }
                 Section {
                     Button { confirmsSignOut = true } label: {
@@ -255,33 +265,31 @@ struct YouView: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// "Goodhour 1.0 (42)". A long press turns on developer mode: token paste and Hinge on Connect.
+    private var versionLine: some View {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return Text("Goodhour \(version) (\(build))")
+            .font(.footnote)
+            .foregroundStyle(.secondaryText)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, 8)
+            .contentShape(.rect)
+            .onLongPressGesture(minimumDuration: 2) {
+                guard !developerMode else { return }
+                Haptics.play(.done)
+                withAnimation { developerMode = true }
+            }
+    }
+
     private func header(_ title: String) -> some View {
         Text(title).foregroundStyle(.secondaryText)  // the system grey is under 4.5:1
     }
 
     private func load() async {
-        // One call after another, like every screen here; each failure leaves only its own value empty.
-        dashboard = try? await client.dashboard()
-        dashboardFailed = dashboard == nil
-        pauses = try? await client.pauses()
-        autonomy = try? await client.autonomy()
-        budget = try? await client.budget()
-        apps = try? await client.connectedApps()
-        calendarConnected = try? await client.calendarConnected()
-        photos = try? await client.photos()
-        guard let photos else { return }
-        let onApps = YouSummary.datingApps(apps ?? []).map(\.app)
-        var bios: [String: Bio] = [:]
-        for app in onApps { bios[app] = try? await client.bio(app: app) }
-        let voice = try? await client.voice()
-        ideas = YouSummary.ideas(photos: photos, bios: bios, voice: voice, apps: onApps)
-        let first = YourProfileView.ordered(photos).first
-        if first?.id != leadID {
-            var image: UIImage?
-            if let first { image = (try? await client.photoImage(id: first.id)).flatMap(UIImage.init(data:)) }
-            lead = image
-            leadID = first?.id
-        }
+        guard let loaded = await YouTab.load(client, previous: cache.you) else { return }
+        cache.you = loaded  // all at once, so rows do not change one by one
     }
 
     private func attemptSignOut() async {
@@ -309,11 +317,13 @@ struct ReplayOnboarding: View {
     let finish: () -> Void
     @State private var welcome = true
     @State private var intro = true
+    @State private var handoff = WelcomeHandoff()
 
     var body: some View {
         ZStack {
             if intro {
                 WelcomeCarousel { withAnimation(.easeInOut(duration: 0.35)) { intro = false } }
+                    .environment(\.welcomeHandoff, welcome ? handoff : nil)
                     .transition(.opacity)
             } else {
                 SetupView(client: client, firstRun: true, finish: finish)
@@ -324,7 +334,7 @@ struct ReplayOnboarding: View {
         .environment(\.tourHeld, welcome)
         .overlay {
             if welcome {
-                Welcome(newAccount: true) {
+                Welcome(newAccount: true, handoff: handoff) {
                     withAnimation(.easeInOut(duration: 0.3)) { welcome = false }
                 }
                 .transition(.opacity)

@@ -11,7 +11,6 @@ struct TodayView: View {
     @State private var today: Today?
     @State private var error: String?
     @State private var path: [Card] = []
-    @State private var rating: Card?
     @State private var timeZoneSent = false
     @State private var scrolled: CGFloat = 0
     /// Setup open over Today, on the page of the row tapped.
@@ -75,11 +74,6 @@ struct TodayView: View {
             .navigationDestination(for: Card.self) { card in
                 CardDetailView(client: client, card: card) { _ in }
             }
-            .sheet(item: $rating) { card in
-                DateRatingSheet(name: card.name) { stars, note in
-                    Task { await rate(card, stars, note) }
-                }
-            }
             .fullScreenCover(item: $settingUp, onDismiss: { Task { await load() } }) { opening in
                 SetupView(client: client, start: opening.start) { settingUp = nil }
             }
@@ -87,6 +81,8 @@ struct TodayView: View {
             .refreshable { await load() }
             .task {
                 await load()
+                // Under the splash, so Today's faces are there when it goes: from disk after the first launch.
+                await PhotoCache.warm(photos)
                 todayLoaded()
             }
             // Once per launch, when the splash has gone and Today has its data; never on a tab switch or a resume.
@@ -96,6 +92,13 @@ struct TodayView: View {
                 if let old, let new { new > old } else { false }
             }
         }
+    }
+
+    /// Every face Today shows: the Review button's and each item's.
+    private var photos: [URL] {
+        guard let today else { return [] }
+        let items = today.overdue + today.today + today.comingUp
+        return today.review.faces.compactMap(\.photoUrl) + items.compactMap(\.card.leadPhotoUrl)
     }
 
     /// The count as Today shows it: 0 until it rolls up in this launch, then each step, then the live count.
@@ -175,7 +178,16 @@ struct TodayView: View {
             Section {
                 ForEach(items) { item in
                     if item.kind == .rateDate {
-                        Button { rating = item.card } label: { TodayRow(item: item) }
+                        // The Pipeline's row: the five tiles under the name, one tap rates.
+                        VStack(alignment: .leading, spacing: 8) {
+                            // A button, not a NavigationLink: a link takes the whole row's taps, tiles too.
+                            Button { path.append(item.card) } label: { TodayRow(item: item).contentShape(.rect) }
+                                .buttonStyle(.plain)
+                            RatingRow(rating: Binding(get: { nil }, set: { value in
+                                if let value { Task { await rate(item.card, value) } }
+                            }), compact: true)
+                            .padding(.leading, 62)
+                        }
                     } else {
                         NavigationLink(value: item.card) { TodayRow(item: item) }
                     }
@@ -209,14 +221,16 @@ struct TodayView: View {
             reviewCount = loaded.review.count
             error = nil
         } catch {
+            if Task.isCancelled { return }  // the user switched tabs; the next visit loads again
             self.error = error.localizedDescription
         }
     }
 
-    private func rate(_ card: Card, _ stars: Int, _ note: String) async {
+    /// A rating from the row's tiles. A good date is the brand moment; a lower one gets no celebration.
+    private func rate(_ card: Card, _ stars: Int) async {
         var card = card
         card.dateRating = stars
-        card.dateNote = note
+        if stars >= 4 { HourRing.play() }
         do {
             _ = try await client.update(card)
             await load()
@@ -526,7 +540,7 @@ private struct TodayRow: View {
         case .date: nil
         case .nextAction: item.card.nextAction
         case .stalled: "Revive or archive"
-        case .rateDate: "Rate your date"
+        case .rateDate: "How was the date?"
         }
     }
 

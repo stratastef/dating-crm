@@ -1,3 +1,5 @@
+import json
+
 from app.jobs import run_once
 
 
@@ -103,3 +105,57 @@ def test_the_questionnaire_questions_come_from_the_server_and_answering_them_wri
     assert saved.json()["questions"] == questions
     assert client.get("/voice").json()["profile"] == "Warm, short, asks questions back."
     assert all(question in llm.prompts[-1] for question in questions)
+
+
+def test_the_questionnaire_offers_tap_choices_for_every_question(client):
+    voice = client.get("/voice").json()
+    assert set(voice["choices"]) == set(voice["questions"])
+    assert all(choice["options"] for choice in voice["choices"].values())
+
+
+def test_guesses_from_past_chats_quote_only_the_users_own_messages_and_store_nothing(client, llm):
+    from app.voice import QUESTIONS
+    from tests.test_past_chats import import_ana
+
+    import_ana(client, llm)
+    llm.reply = json.dumps(
+        {
+            "guesses": [
+                {"question": QUESTIONS[2], "answer": "Short, one line", "quote": "thursday at 7, natural history?"},
+                {"question": QUESTIONS[1], "answer": "Playful", "quote": "deal! see you thursday"},  # theirs
+                {"question": QUESTIONS[5], "answer": "Nothing rude", "quote": ""},  # chats can't show this
+                {"question": "Made up?", "answer": "x", "quote": ""},
+            ]
+        }
+    )
+
+    response = client.post("/voice/read-chats")
+
+    assert response.status_code == 200
+    assert response.json()["guesses"] == [
+        {"question": QUESTIONS[1], "answer": "Playful", "quote": ""},
+        {"question": QUESTIONS[2], "answer": "Short, one line", "quote": "thursday at 7, natural history?"},
+    ]
+    prompt = llm.prompts[-1]
+    assert "me: so are you a museum person or a gallery person" in prompt
+    assert "them: deal! see you thursday" in prompt
+    assert client.get("/voice").json()["answers"] == {}
+
+
+def test_reading_chats_without_any_asks_claude_nothing(client, client_for, llm):
+    from tests.test_past_chats import import_ana
+
+    import_ana(client_for("other@example.com"), llm)
+    calls = len(llm.prompts)
+
+    assert client.post("/voice/read-chats").json() == {"guesses": []}
+    assert len(llm.prompts) == calls
+
+
+def test_an_unusable_read_is_a_502(client, llm):
+    from tests.test_past_chats import import_ana
+
+    import_ana(client, llm)
+    llm.reply = "not json"
+
+    assert client.post("/voice/read-chats").status_code == 502

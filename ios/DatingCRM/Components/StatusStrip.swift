@@ -3,13 +3,17 @@ import SwiftUI
 /// The status strip: the tab view's bottom accessory, on Liquid Glass, while something stops autopilot. It shows
 /// the first of the server's messages (`GET /status`, in priority order): a pause with Resume, the AI budget with
 /// the day it resets, or a broken connector with Reconnect, which opens Connected apps. Hidden when there is none.
-/// Apply it to the `TabView` itself.
+/// The close button hides the message it shows until the server's first message changes. Apply it to the
+/// `TabView` itself.
 struct StatusStrip: ViewModifier {
     let client: APIClient
     /// The selected tab: the strip reloads on every tab change, and every minute.
     let tab: MainTabView.AppTab
 
+    /// The first of the server's messages, dismissed or not. The strip shows `shown`.
     @State private var message: StatusMessage?
+    /// `key(_:)` of the message the user closed; kept across launches, cleared once the first message changes.
+    @AppStorage("statusStripDismissed") private var dismissed = ""
     @State private var reconnecting = false
     @State private var loaded = false
     @State private var haptic: Haptic?
@@ -17,8 +21,8 @@ struct StatusStrip: ViewModifier {
     func body(content: Content) -> some View {
         Group {
             if #available(iOS 26.1, *) {
-                content.tabViewBottomAccessory(isEnabled: message != nil) { strip }
-            } else if message != nil {
+                content.tabViewBottomAccessory(isEnabled: shown != nil) { strip }
+            } else if shown != nil {
                 // shortcut: iOS 26.0 cannot hide an accessory, so the tab view is rebuilt when the strip comes or
                 // goes and the tabs lose their place. Drop this branch once the deployment target is 26.1.
                 content.tabViewBottomAccessory { strip }
@@ -39,8 +43,13 @@ struct StatusStrip: ViewModifier {
         }
     }
 
+    /// The message on the strip: the first one, unless the user closed it.
+    private var shown: StatusMessage? {
+        Self.shown(message, dismissed: dismissed)
+    }
+
     @ViewBuilder private var strip: some View {
-        if let message {
+        if let message = shown {
             HStack(spacing: 10) {
                 Image(systemName: icon(message))
                     .foregroundStyle(.accent)  // the strip waits on the user
@@ -62,13 +71,24 @@ struct StatusStrip: ViewModifier {
                 case .budgetReached:
                     EmptyView()
                 }
+                Button {
+                    withAnimation { dismissed = Self.key(message) }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide")
             }
             .font(.subheadline)
             // The accessory's height is fixed, like the tab bar's: larger text would truncate. Long press shows
             // the text in the Large Content Viewer instead.
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.leading, 16)
-            .padding(.trailing, 6)
+            .padding(.trailing, 2)
         }
     }
 
@@ -102,7 +122,25 @@ struct StatusStrip: ViewModifier {
         // Not on the first load: a strip that was already there at launch is no news.
         if loaded && Self.fails(from: message, to: messages.first) { haptic = Haptic(.fail) }
         message = messages.first
+        dismissed = Self.dismissed(dismissed, first: message)
         loaded = true
+    }
+
+    /// Names a message for `dismissed`: its kind and app.
+    static func key(_ message: StatusMessage) -> String {
+        "\(message.kind.rawValue):\(message.app ?? "")"
+    }
+
+    /// The strip shows the first message unless the user closed that same message.
+    static func shown(_ first: StatusMessage?, dismissed: String) -> StatusMessage? {
+        guard let first, key(first) != dismissed else { return nil }
+        return first
+    }
+
+    /// A closed message stays closed while it is still the first one. Once the server's first message is another
+    /// (or none), the closing is forgotten, so a later pause or alert shows again.
+    static func dismissed(_ dismissed: String, first: StatusMessage?) -> String {
+        first.map(key) == dismissed ? dismissed : ""
     }
 
     /// Fail plays when the strip starts to say the AI budget is reached or a connector signed out. A pause is the

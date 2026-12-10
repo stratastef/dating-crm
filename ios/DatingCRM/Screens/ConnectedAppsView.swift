@@ -11,6 +11,7 @@ struct ConnectedAppsView: View {
     @State private var connecting: ConnectedApp?
     @State private var choosingCopilotOnly: ConnectedApp?
     @State private var toast: Toast?
+    @AppStorage(DeveloperMode.key) private var developerMode = false
 
     var body: some View {
         List {
@@ -84,6 +85,9 @@ struct ConnectedAppsView: View {
             status(app)
             AdaptiveStack(spacing: 10) {
                 switch app.state {
+                case .notConnected where !DeveloperMode.canConnect(app.app, developer: developerMode),
+                     .copilotOnly where !DeveloperMode.canConnect(app.app, developer: developerMode):
+                    Text("Coming soon").font(.subheadline.weight(.semibold)).foregroundStyle(.secondaryText)
                 case .notConnected:
                     Button("Connect") { connecting = app }.buttonStyle(.primaryCapsule)
                     copilotOnlyButton(app)
@@ -121,6 +125,8 @@ struct ConnectedAppsView: View {
             explanation("Reconnecting does not resume autopilot. Resume it under Autopilot.")
         case .copilotOnly:
             explanation("Copilot only. The app drafts and you copy. Connect to sync and send again.")
+        case .notConnected where !DeveloperMode.canConnect(app.app, developer: developerMode):
+            explanation("Goodhour can't connect \(name) yet. It drafts for \(name) and you copy each message.")
         case .notConnected:
             explanation("Not connected. Connect to sync matches and send from here.")
         case .noConnector:

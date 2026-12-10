@@ -13,7 +13,7 @@ from sqlalchemy import Connection, text
 from app import calendar, handover, jev, llm, review, timing
 from app.auth import CurrentUser, Db
 from app.autopilot import autonomy_levels
-from app.card_lookup import unanswered
+from app.card_lookup import moved_to, unanswered
 from app.drafts import CannotDraft, draft_for
 from app.jobs import handler
 from app.send import CHAT_STAGES, DISCLOSURE, queue_send
@@ -125,7 +125,7 @@ def chat_reply(db: Connection, user_id: int, payload: dict) -> None:
                 )
                 db.execute(
                     text(
-                        "UPDATE cards SET stage = 'date_set', stage_changed_at = now()"
+                        f"UPDATE cards SET stage = 'date_set', stage_changed_at = now(), {moved_to('date_set')}"
                         " WHERE id = :id AND user_id = :user_id"
                     ),
                     {"id": card_id, "user_id": user_id},
