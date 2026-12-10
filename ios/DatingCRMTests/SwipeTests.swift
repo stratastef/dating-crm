@@ -67,6 +67,37 @@ struct SwipeTests {
                                          status: "pending"))
     }
 
+    @Test func readsAProfileGoodhourIsUnsureAboutWithItsQuestion() async throws {
+        server.respond(#"""
+        [{"id": 8, "app": "tinder", "name": "Eli", "bio": "", "photos": [], "suggestion": "unsure",
+          "reason": "Hikes like you, but far.", "question": "Is 25 miles too far?", "source": "model",
+          "decision": null}]
+        """#)
+
+        let eli = try #require(try await server.client().swipes().first)
+
+        #expect(eli.suggestion == .unsure)
+        #expect(eli.suggestion.swipe == nil)  // the user's answer is the swipe
+        #expect(eli.question == "Is 25 miles too far?")
+    }
+
+    // The words on the two styles.
+
+    @Test func theSortedGridSaysWhatGoodhourSortedAndWhatTheHoldSends() {
+        #expect(SwipeSorted.leadLine(likes: 8, passes: 4, unsure: 2) == "I'd like 8 and pass on 4, and I need you on 2.")
+        #expect(SwipeSorted.leadLine(likes: 0, passes: 0, unsure: 1) == "I need you on 1.")
+        let eve = SwipeCandidate(id: 7, app: "tinder", name: "Eve", bio: "", photos: [], suggestion: .like,
+                                 reason: "", source: "model")
+        #expect(SwipeSorted.sendTitle([(eve, .like), (eve, .like), (eve, .pass)]) == "Hold to send 2 likes and 1 pass")
+        #expect(SwipeView.toastText([(eve, .like), (eve, .pass), (eve, .pass)]) == "Sending 1 like and 2 passes")
+        #expect(SwipeView.toastText([(eve, .pass)]) == "Passed on Eve")
+        #expect(SwipeView.unreachedText([(name: "Eli", app: "bumble"), (name: "Tess", app: "hinge")])
+            == "Bumble couldn't be reached for Eli, Hinge for Tess. Saved here: swipe them there by hand.")
+        #expect(SwipeView.unreachedText([(name: "Cleo", app: "tinder")])
+            == "Tinder couldn't be reached for Cleo. Saved here: swipe Cleo there by hand.")
+        #expect(SwipeView.summaryLine(likes: 8, passes: 6) == "8 likes and 6 passes sent.")
+    }
+
     // Swipe layout.
 
     @Test func readsTheSwipeLayoutAsNilUntilTheUserChooses() async throws {
@@ -74,7 +105,7 @@ struct SwipeTests {
         server.respond(#"{"layout": "list"}"#)
 
         #expect(try await server.client().swipeLayout() == nil)
-        #expect(try await server.client().swipeLayout() == .list)
+        #expect(try await server.client().swipeLayout() == .sorted)
         #expect(server.requests.map(\.httpMethod) == ["GET", "GET"])
         #expect(server.requests.first?.url?.absoluteString == "https://crm.test/swipes/layout")
     }
@@ -82,9 +113,9 @@ struct SwipeTests {
     @Test func savesTheSwipeLayout() async throws {
         server.respond(#"{"layout": "one_at_a_time"}"#)
 
-        let layout = try await server.client().setSwipeLayout(.oneAtATime)
+        let layout = try await server.client().setSwipeLayout(.deck)
 
-        #expect(layout == .oneAtATime)
+        #expect(layout == .deck)
         let request = try #require(server.requests.first)
         #expect(request.httpMethod == "PUT")
         #expect(request.url?.absoluteString == "https://crm.test/swipes/layout")

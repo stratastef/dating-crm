@@ -496,7 +496,7 @@ CANDIDATES = [
         2,
         "New in town. Show me your favourite bodega cat.",
         "like",
-        "Lives two miles away and is looking for something long-term.",
+        "Lives close by and is looking for something long-term.",
     ),
     (
         "hana",
@@ -559,6 +559,12 @@ CANDIDATES = [
         "Wants something serious; her prompts are playful like yours.",
     ),
 ]
+
+# The swipe profiles the screen is unsure about: (reason, question). The Swipe tab asks the user about these.
+UNSURE = {
+    "eli": ("Hikes and camps like you, but lives a long drive away.", "Is that too far for you?"),
+    "tess": ("Says social smoker; you listed smoking as a dealbreaker.", "Is the odd cigarette a dealbreaker?"),
+}
 
 # What each swipe profile's dating app shows beyond the bio (`MatchProfile` in app/cards.py): Hinge shows prompts,
 # Bumble mostly facts, as the apps themselves do.
@@ -711,9 +717,9 @@ def seed_swipes(db: Connection, user_id: int) -> dict[str, int]:
             text(
                 """
                 INSERT INTO swipe_candidates (user_id, app, profile_id, name, bio, photos, age, distance_mi,
-                                              profile, suggestion, reason, source)
+                                              profile, suggestion, reason, question, source)
                 VALUES (:user_id, :app, :profile_id, :name, :bio, CAST(:photos AS jsonb), :age, :distance,
-                        CAST(:profile AS jsonb), :suggestion, :reason, 'model')
+                        CAST(:profile AS jsonb), :suggestion, :reason, :question, 'model')
                 RETURNING id
                 """
             ),
@@ -727,8 +733,9 @@ def seed_swipes(db: Connection, user_id: int) -> dict[str, int]:
                 "age": age,
                 "distance": distance,
                 "profile": json.dumps({"bio": bio, "age": age, "distance_mi": distance, **CANDIDATE_PROFILES[key]}),
-                "suggestion": suggestion,
-                "reason": reason,
+                "suggestion": "unsure" if key in UNSURE else suggestion,
+                "reason": UNSURE[key][0] if key in UNSURE else reason,
+                "question": UNSURE[key][1] if key in UNSURE else None,
             },
         ).scalar_one()
     db.execute(

@@ -89,6 +89,20 @@ def test_manual_swipes_that_disagree_with_the_screen_and_date_ratings_change_the
     assert "share long hikes" not in llm.prompts[-1]
 
 
+def test_the_answer_to_an_unsure_screen_teaches_the_next_screening_prompt_with_its_question(
+    signed_in, llm, monkeypatch
+):
+    monkeypatch.setattr("app.swipes.BATCH", 1)
+    llm.reply = "unsure\nShe smokes, which you never mentioned.\nIs smoking a dealbreaker?"
+    dana = suggestions(signed_in)["Dana"]
+
+    signed_in.post(f"/swipes/{dana['id']}/decision", json={"decision": "pass"})
+    suggestions(signed_in)
+
+    swipes = llm.prompts[-1].split("<manual_swipes>")[1].split("</manual_swipes>")[0]
+    assert "screen was unsure (Is smoking a dealbreaker?), user chose pass: Coffee first." in swipes
+
+
 def export(client) -> list[dict]:
     response = client.get("/feedback/export")
     assert response.status_code == 200
