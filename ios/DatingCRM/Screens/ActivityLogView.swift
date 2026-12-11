@@ -10,15 +10,17 @@ struct ActivityLogView: View {
     var body: some View {
         List {
             if let error {
-                ErrorRow(text: error) { await load() }
+                InlineError(text: error) { await load() }
             }
             if entries == nil && error == nil {
                 SkeletonRows(kind: .text, count: 6)
             }
             if entries?.isEmpty == true {
-                Text("Nothing yet. Each message, swipe, profile change and calendar hold the app makes shows up here.")
-                    .fontDesign(.serif)
-                    .foregroundStyle(.secondaryText)
+                EmptyState(
+                    "Nothing yet.",
+                    message: "Each message, swipe, profile change and calendar hold Goodhour makes shows up here, with what triggered it."
+                )
+                .listRowSeparator(.hidden)
             }
             ForEach(entries ?? []) { entry in
                 VStack(alignment: .leading, spacing: 2) {
@@ -47,7 +49,7 @@ struct ActivityLogView: View {
             entries = try await client.activityLog()
             error = nil
         } catch {
-            self.error = "Couldn't load the activity log. Tap to try again."
+            self.error = "Couldn't load the activity log."
         }
     }
 }

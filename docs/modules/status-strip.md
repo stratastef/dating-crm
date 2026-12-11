@@ -17,13 +17,15 @@ The clock for `resets_at` is `app.status.now`; tests replace it.
 
 ## On the phone
 
-`MainTabView` applies `.modifier(StatusStrip(client:tab:))` to its `TabView`. The strip is the tab view's bottom accessory, on Liquid Glass, and is there only while `client.status()` returns a message. It shows the first message:
+`MainTabView` applies `.modifier(StatusStrip(client:tab:connectivity:))` to its `TabView`. The strip is the tab view's bottom accessory, on Liquid Glass, and is there only while `client.status()` returns a message. It shows the first message:
 
 | Kind | Copy | Action |
 | --- | --- | --- |
 | `paused` | "Autopilot paused", or "Tinder paused" | Resume: `client.setPaused(false, app:)`, then reloads |
 | `budget_reached` | "AI budget reached. Resets Dec 1" (`RelativeTime.day` of `resets_at`, in the phone's time zone) | None |
 | `connector_alert` | "Tinder disconnected" | Reconnect: opens `ConnectedAppsView` in a sheet, then reloads |
+
+While the phone has no connection (`Connectivity`, an `NWPathMonitor` owned by `MainTabView`), the strip says so ahead of any server message: "Offline · as of 10:12" (when the connection went) and a grey "Retrying", with no button and no close. The screens keep what they last showed rather than swap it for an error: Today, Review, the Pipeline and Swipe drop a failed reload whose error is the phone being offline (`FriendlyError.isOffline`) when they already show content. Coming back online bumps `Connectivity.reconnects`: the strip reloads, and `TabCache.refresh()` quietly reloads Review and the Pipeline (Swipe on its next visit, since it holds swipes waiting out their Undo).
 
 A close button (×) at the end hides the message it shows. The app keeps that choice (`statusStripDismissed`, `kind:app`) across launches until the server's first message is another one or none, so a later pause or alert shows again. `StatusStrip.shown(_:dismissed:)` and `StatusStrip.dismissed(_:first:)` hold that rule.
 

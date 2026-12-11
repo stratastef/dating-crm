@@ -27,12 +27,12 @@ struct VoiceView: View {
                             label: question, prompt: "Your answer",
                             text: Binding(get: { answers[question] ?? "" }, set: { answers[question] = $0 }))
                         if let error, answered[question] != saved.answers[question] {
-                            ErrorRow(text: error) { await save(answered) }
+                            InlineError(text: error) { await save(answered) }
                         }
                     }
                 }
             } else if let error {
-                ErrorRow(text: error) { await load() }
+                InlineError(text: error) { await load() }
             } else {
                 SkeletonRows(kind: .text, count: 5)
             }
@@ -52,7 +52,7 @@ struct VoiceView: View {
             saved = voice
             error = nil
         } catch {
-            self.error = "Your questions did not load. Check your connection, then tap to try again."
+            self.error = "Your questions did not load. Check your connection."
         }
     }
 
@@ -62,7 +62,7 @@ struct VoiceView: View {
             error = nil
         } catch {
             if !Task.isCancelled {
-                self.error = "Not saved. Check your connection, then tap to try again."
+                self.error = "Not saved. Check your connection."
             }
         }
     }

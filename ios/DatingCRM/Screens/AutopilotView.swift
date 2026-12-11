@@ -22,7 +22,7 @@ struct AutopilotView: View {
     var body: some View {
         List {
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle")
+                InlineError(text: error)
             }
             if loaded {
                 masterSection
@@ -132,7 +132,7 @@ struct AutopilotView: View {
     private var quietHours: some View {
         List {
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle")
+                InlineError(text: error)
             }
             Section {
                 if let settings {
@@ -151,7 +151,7 @@ struct AutopilotView: View {
     private var budgetEditor: some View {
         List {
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle")
+                InlineError(text: error)
             }
             Section {
                 if let budget {
@@ -185,7 +185,7 @@ struct AutopilotView: View {
     private var swipeEditor: some View {
         List {
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle")
+                InlineError(text: error)
             }
             Section {
                 LabeledContent("Swipes per run") {
@@ -289,7 +289,7 @@ struct AutopilotView: View {
             try await action()
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 }

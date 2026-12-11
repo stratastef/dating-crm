@@ -176,7 +176,7 @@ struct CardDetailView: View {
             LazyVStack(spacing: 6) {
                 intro
                 if let error {
-                    ErrorRow(text: error) { await load() }
+                    InlineError(text: error) { await load() }
                 }
                 if !loaded && error == nil {
                     SkeletonBubbles()
@@ -217,7 +217,7 @@ struct CardDetailView: View {
                         .padding(.top, 4)
                 }
                 if let rewriteError {
-                    ErrorRow(text: rewriteError) { self.rewriteError = nil }
+                    InlineError(text: rewriteError) { self.rewriteError = nil }
                 }
             }
             .padding(14)
@@ -449,7 +449,7 @@ struct CardDetailView: View {
         return ScrollView {
             VStack(spacing: Space.m) {
                 if let error {
-                    ErrorRow(text: error) { await load() }
+                    InlineError(text: error) { await load() }
                 }
                 switch state {
                 case .plan: planCard
@@ -753,7 +753,7 @@ struct CardDetailView: View {
     /// The save error, under a field whose edit the server does not have yet.
     @ViewBuilder private func failure<Value: Equatable>(_ field: KeyPath<Edits, Value>) -> some View {
         if let saveError, Edits(card)[keyPath: field] != Edits(saved)[keyPath: field] {
-            ErrorRow(text: saveError) { await save(Edits(card)) }
+            InlineError(text: saveError) { await save(Edits(card)) }
         }
     }
 
@@ -774,7 +774,7 @@ struct CardDetailView: View {
             take(fresh)
             error = nil
         } catch {
-            self.error = "The card did not load. Check your connection, then tap to try again."
+            self.error = "The card did not load. Check your connection."
         }
         loaded = true
         position.scrollTo(edge: .bottom)
@@ -823,7 +823,7 @@ struct CardDetailView: View {
             onSaved(saved)
         } catch {
             if !Task.isCancelled {
-                saveError = "Not saved. Check your connection, then tap to try again."
+                saveError = "Not saved. Check your connection."
             }
         }
     }

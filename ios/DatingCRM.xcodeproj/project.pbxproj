@@ -54,6 +54,7 @@
 			membershipExceptions = (
 				API/APIClient.swift,
 				API/Models.swift,
+				Components/FriendlyError.swift,
 				ScreenshotImport.swift,
 				Session.swift,
 			);

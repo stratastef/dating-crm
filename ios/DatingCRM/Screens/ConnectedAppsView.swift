@@ -16,7 +16,7 @@ struct ConnectedAppsView: View {
     var body: some View {
         List {
             if let error {
-                ErrorRow(text: error, retry: load)
+                InlineError(text: error, retry: load)
             }
             if !loaded && error == nil {
                 SkeletonRows(kind: .text, count: 3)
@@ -159,7 +159,7 @@ struct ConnectedAppsView: View {
             loaded = true
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 }

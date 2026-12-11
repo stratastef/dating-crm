@@ -129,7 +129,7 @@ struct NewCardSheet: View {
             onAdded(try await client.addCard(name: trimmed(name), app: app, stage: stage))
             dismiss()
         } catch {
-            self.error = error.localizedDescription
+            self.error = error.friendly
         }
     }
 

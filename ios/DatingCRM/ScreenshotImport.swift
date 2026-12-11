@@ -27,7 +27,7 @@ import UIKit
         } catch let error as APIError where error.status == 502 {
             state = .failed("The screenshot could not be read. Share it again.")
         } catch {
-            state = .failed(error.localizedDescription)
+            state = .failed(error.friendly)
         }
     }
 }

@@ -22,6 +22,8 @@ struct MainTabView: View {
     @State private var spotlights = TourSpotlights()
     /// What the other tabs show, prefetched once Today has loaded (`TabCache`).
     @State private var cache: TabCache
+    /// Offline or not, for the status strip; coming back online reloads the tabs.
+    @State private var connectivity = Connectivity()
 
     init(client: APIClient, push: Push, signOut: @escaping () async throws -> Void) {
         self.client = client
@@ -36,7 +38,13 @@ struct MainTabView: View {
                 TodayView(client: client, openReview: { selection = .review }, reviewCount: $reviewCount)
             }
             Tab("Review", systemImage: "checklist", value: .review) {
-                NavigationStack { QueueView(client: client, review: cache.review) }
+                NavigationStack {
+                    QueueView(
+                        client: client, review: cache.review,
+                        writingBack: cache.pipeline?.first { $0.group == "waiting_for_them" }?.cards ?? [],
+                        openSwipe: { selection = .swipe }
+                    )
+                }
             }
             .badge(reviewCount)
             Tab("Pipeline", systemImage: "person.2", value: .pipeline) {
@@ -49,7 +57,7 @@ struct MainTabView: View {
                 NavigationStack { YouView(client: client, cache: cache, signOut: signOut) }
             }
         }
-        .modifier(StatusStrip(client: client, tab: selection))
+        .modifier(StatusStrip(client: client, tab: selection, connectivity: connectivity))
         .overlay {
             if !tourSeen && !tourHeld {
                 GuidedTourOverlay(
@@ -82,6 +90,10 @@ struct MainTabView: View {
         // visit shows content, not a skeleton. Once per launch.
         .task(id: splashShowing) {
             if !splashShowing { await cache.prefetch() }
+        }
+        // Back online: the tabs quietly catch up on what changed meanwhile, keeping what shows until then.
+        .onChange(of: connectivity.reconnects) {
+            Task { await cache.refresh() }
         }
     }
 }

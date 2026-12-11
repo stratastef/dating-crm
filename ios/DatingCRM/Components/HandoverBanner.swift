@@ -51,7 +51,7 @@ struct HandoverBanner: View {
                 }
             }
             if let error {
-                ErrorRow(text: error) { await change(takeOver: tookOver) }
+                InlineError(text: error) { await change(takeOver: tookOver) }
             }
             AdaptiveStack(spacing: 8) {
                 if handover == .takenOver {
@@ -107,7 +107,7 @@ struct HandoverBanner: View {
             error = nil
             await changed()
         } catch {
-            self.error = "Not changed. Check your connection, then tap to try again."
+            self.error = "Not changed. Check your connection."
         }
     }
 }

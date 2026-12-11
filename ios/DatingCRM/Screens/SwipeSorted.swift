@@ -304,14 +304,11 @@ private struct CheckDeck: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
                 } else {
-                    ContentUnavailableView {
-                        Label("All checked", systemImage: "checkmark.circle")
-                    } description: {
-                        Text("Hold the button on the grid to send.").foregroundStyle(.secondaryText)
-                    } actions: {
+                    EmptyState("All checked.", message: "Hold the button on the grid to send.", centered: true) {
                         Button("Done") { dismiss() }.buttonStyle(.primaryCapsule)
                     }
-                    .fontDesign(.serif)
+                    .padding(.horizontal, Space.xl)
+                    .frame(maxHeight: .infinity)
                 }
             }
             .navigationTitle(title)

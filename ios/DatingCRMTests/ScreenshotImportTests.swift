@@ -61,6 +61,6 @@ struct ScreenshotImportTests {
 
         server.respond(#"{"detail": "invalid or missing token"}"#, status: 401)
         await model.run(client: server.client(), image: png)
-        #expect(model.state == .failed("The server rejected the API token."))
+        #expect(model.state == .failed(FriendlyError.signedOut))
     }
 }

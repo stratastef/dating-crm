@@ -21,6 +21,7 @@ struct PipelineView: View {
     @State private var searching = false
     @State private var filter = PipelineFilter.all
     @State private var adding = false
+    @State private var connecting = false
     @State private var toast: Toast?
     /// The closed groups, kept between launches, comma-separated. Snoozed and Archived start closed.
     @AppStorage("pipelineCollapsed") private var collapsedList = "snoozed,archived"
@@ -28,6 +29,8 @@ struct PipelineView: View {
 
     private var groups: [PipelineGroup] { cache.pipeline ?? [] }
     private var loaded: Bool { cache.pipeline != nil }
+    /// A dating app syncs (or drafts) already: the empty Pipeline offers only adding a match by hand.
+    private var connected: Bool { cache.you?.apps?.contains { $0.state != .notConnected } ?? false }
     /// A filter or a search opens every group, so nothing it finds is hidden.
     private var narrowed: Bool { filter != .all || !query.isEmpty }
 
@@ -54,7 +57,7 @@ struct PipelineView: View {
                         .listRowBackground(Color.clear)
                 }
                 if let error {
-                    ErrorRow(text: error) { await load() }
+                    InlineError(text: error) { await load() }
                 }
                 if !loaded && error == nil {
                     SkeletonRows(kind: .card, count: 6)
@@ -83,17 +86,33 @@ struct PipelineView: View {
             .listSectionSpacing(12)
             .overlay {
                 if loaded && groups.isEmpty && error == nil {
-                    ContentUnavailableView(
-                        "No cards yet", systemImage: "person.2",
-                        description: Text("Matches from a connected app show up here. Add one by hand with the plus button.")
-                            .foregroundStyle(.secondaryText)
-                    )
-                    .fontDesign(.serif)
+                    EmptyState(
+                        "Your matches will line up here, by who's next.",
+                        message: "Connect a dating app and Goodhour brings them in. Matching somewhere else? Add one by hand."
+                    ) {
+                        if connected {
+                            Button("Add a match by hand") { adding = true }
+                                .buttonStyle(.primaryCapsule)
+                        } else {
+                            Button("Connect a dating app") { connecting = true }
+                                .buttonStyle(.primaryCapsule)
+                            Button("Add a match by hand") { adding = true }
+                                .fontWeight(.semibold)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                    }
+                    .padding(.horizontal, Space.xl)
                 }
             }
             .navigationTitle("Pipeline")
             .toolbar {
                 Button("Add a match", systemImage: "plus") { adding = true }
+            }
+            .sheet(isPresented: $connecting, onDismiss: { Task { await load() } }) {
+                NavigationStack {
+                    ConnectedAppsView(client: client)
+                        .toolbar { Button("Done") { connecting = false } }
+                }
             }
             .sheet(isPresented: $adding) {
                 NewCardSheet(client: client) { _ in Task { await load() } }
@@ -206,7 +225,8 @@ struct PipelineView: View {
             error = nil
         } catch {
             if Task.isCancelled { return }  // the user switched tabs; the next visit loads again
-            self.error = "The Pipeline did not load. Tap to try again."
+            if loaded && FriendlyError.isOffline(error) { return }  // offline: the status strip says so, and what shows stays
+            self.error = "The Pipeline did not load."
         }
     }
 
@@ -220,7 +240,7 @@ struct PipelineView: View {
             toast = Toast(text: "Date with \(card.name) rated \(value)")
             await load()
         } catch {
-            self.error = "The rating was not saved. Tap to reload, then rate the date again."
+            self.error = "The rating didn't save. Try again reloads, then rate the date again."
         }
     }
 
@@ -234,7 +254,7 @@ struct PipelineView: View {
             await load()
             return true
         } catch {
-            self.error = "\(card.name) was not moved. Tap to reload, then try again."
+            self.error = "\(card.name) was not moved."
             return false
         }
     }
@@ -255,7 +275,7 @@ struct PipelineView: View {
             }
             await load()
         } catch {
-            self.error = "\(card.name) was not snoozed. Tap to reload, then try again."
+            self.error = "\(card.name) was not snoozed."
         }
     }
 }

@@ -67,7 +67,7 @@ struct SwipeView: View {
                 } else if layout == .sorted {
                     VStack(alignment: .leading, spacing: 0) {
                         if let error {
-                            ErrorRow(text: error) { await refresh() }.padding(.horizontal, 16)
+                            InlineError(text: error) { await refresh() }.padding(.horizontal, 16)
                         }
                         SwipeSorted(candidates: candidates, open: { profile = $0 }, send: decide, sentLine: sentLine)
                             // The notice floats over the top for a moment, so the rows never move under a thumb.
@@ -156,7 +156,7 @@ struct SwipeView: View {
                 layout = try await client.setSwipeLayout(style)
             } catch {
                 layout = before
-                self.error = "Couldn't change the Swipe style. Tap to try again."
+                self.error = "Couldn't change the Swipe style."
             }
         }
     }
@@ -172,21 +172,20 @@ struct SwipeView: View {
     }
 
     private var offExplanation: some View {
-        ContentUnavailableView {
-            Label("Swiping is off", systemImage: "rectangle.stack")
-        } description: {
-            Text("""
+        EmptyState(
+            "Swiping is off.",
+            message: """
             Set Swipe to Copilot under Autopilot: Goodhour calls like or pass on each profile, and you decide. \
             On Autopilot it swipes alone, within your swipe limits.
-            """)
-            .foregroundStyle(.secondaryText)
-        } actions: {
+            """,
+            centered: true
+        ) {
             NavigationLink("Open Autopilot") { AutopilotView(client: client) }
                 .buttonStyle(.primaryCapsule)
-                .fontDesign(.default)
                 .tourSpotlight(.swipe)
         }
-        .fontDesign(.serif)
+        .padding(.horizontal, Space.xl)
+        .frame(maxHeight: .infinity)
     }
 
     // MARK: Goodhour deals
@@ -199,7 +198,7 @@ struct SwipeView: View {
     private var deck: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let error {
-                ErrorRow(text: error) { await refresh() }
+                InlineError(text: error) { await refresh() }
             }
             if !batch.isEmpty {
                 ProgressStrip(batch: batch, decided: decided)
@@ -340,7 +339,7 @@ struct SwipeView: View {
 
     @ViewBuilder private var messages: some View {
         if let error {
-            ErrorRow(text: error) { await refresh() }
+            InlineError(text: error) { await refresh() }
         }
         if let notice {
             Text(notice).foregroundStyle(.secondaryText)
@@ -348,17 +347,12 @@ struct SwipeView: View {
     }
 
     private var empty: some View {
-        ContentUnavailableView {
-            Label("No profiles waiting", systemImage: "person.2")
-        } description: {
-            Text("Goodhour sorts the next ones when you ask.").foregroundStyle(.secondaryText)
-        } actions: {
+        EmptyState("No profiles waiting.", message: "Goodhour sorts the next ones when you ask.", centered: true) {
             Button("Find profiles") { findMore() }
                 .buttonStyle(.primaryCapsule)
-                .fontDesign(.default)
                 .disabled(busy)
         }
-        .fontDesign(.serif)
+        .padding(.horizontal, Space.xl)
     }
 
     private func findMore() {
@@ -391,8 +385,10 @@ struct SwipeView: View {
             candidates = fresh
             error = nil
         } catch {
-            if !Task.isCancelled {  // a tab switch mid-load keeps what shows; the next visit loads again
-                self.error = "Couldn't load the profiles. Tap to try again."
+            // A tab switch mid-load keeps what shows; the next visit loads again. Offline with profiles showing, the
+            // status strip says so and they stay.
+            if !Task.isCancelled && !(cache.swipe != nil && FriendlyError.isOffline(error)) {
+                self.error = "Couldn't load the profiles."
             }
         }
         busy = false
@@ -478,7 +474,7 @@ struct SwipeView: View {
                     unreached.append(candidate)
                 }
             } catch {
-                self.error = "Couldn't send your \(swipe.rawValue) on \(candidate.name). Tap to try again."
+                self.error = "Couldn't send your \(swipe.rawValue) on \(candidate.name)."
                 decided[candidate.id] = nil
                 restore([candidate])
             }
@@ -512,7 +508,7 @@ struct SwipeView: View {
             }
             error = nil
         } catch {
-            self.error = "Couldn't answer the Super Like. Tap to reload."
+            self.error = "Couldn't answer the Super Like."
         }
     }
 

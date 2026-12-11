@@ -148,7 +148,7 @@ struct YouView: View {
                         Text("This phone stops getting your notifications. Your other devices stay signed in.")
                     }
                     if let signOutError {
-                        ErrorRow(text: signOutError) { await attemptSignOut() }
+                        InlineError(text: signOutError) { await attemptSignOut() }
                     }
                 }
             }
@@ -296,7 +296,7 @@ struct YouView: View {
         do {
             try await signOut()
         } catch {
-            signOutError = "You're still signed in: the server could not be reached, so this phone still gets your notifications. Tap to try again."
+            signOutError = "You're still signed in: the server could not be reached, so this phone still gets your notifications."
         }
     }
 
